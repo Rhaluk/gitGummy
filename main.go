@@ -14,7 +14,9 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "GitGummy",
 		Description: "GitGummy - Git Client",
-		Services:    []application.Service{},
+		Services: []application.Service{
+			application.NewService(&GitService{}),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
