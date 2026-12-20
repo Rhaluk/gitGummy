@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
+import Icons from "unplugin-icons/vite";
 import wails from "@wailsio/runtime/plugins/vite";
 
 export default defineConfig({
@@ -9,5 +10,6 @@ export default defineConfig({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
-  plugins: [tailwindcss(), svelte(), wails("./bindings")],
+  // Iconify icons are compiled into Svelte components at build time (offline, no runtime fetch).
+  plugins: [tailwindcss(), svelte(), Icons({ compiler: "svelte" }), wails("./bindings")],
 });

@@ -1,92 +1,46 @@
 <script lang="ts">
   import { GitService } from "../bindings/gitgummy";
   import type { Commit } from "../bindings/gitgummy/internal/git/models";
+  import { folderName } from "./lib/format";
+  import TitleBar from "./lib/layout/TitleBar.svelte";
+  import Toolbar from "./lib/layout/Toolbar.svelte";
+  import Sidebar from "./lib/layout/Sidebar.svelte";
+  import CommitList from "./lib/layout/CommitList.svelte";
+  import StatusBar from "./lib/layout/StatusBar.svelte";
 
   let repoPath = $state("");
   let commits = $state<Commit[]>([]);
   let loading = $state(false);
-  let errorMsg = $state("");
+  let error = $state("");
 
-  async function loadHistory(targetPath: string = repoPath) {
-    const trimmed = targetPath.trim();
-    if (!trimmed) return;
+  const repoName = $derived(repoPath ? folderName(repoPath) : "");
+  // Branch reading is not implemented on the backend yet.
+  const branch = $derived(repoPath ? "main" : "");
+  const status = $derived(loading ? "Loading history..." : repoPath || "Ready");
 
-    loading = true;
-    errorMsg = "";
+  async function openRepo() {
     try {
-      const res = await GitService.GetCommitHistory(trimmed, 0);
-      commits = res ?? [];
+      const selected = await GitService.SelectDirectory();
+      if (!selected) return;
+      repoPath = selected;
+      loading = true;
+      error = "";
+      commits = (await GitService.GetCommitHistory(selected, 0)) ?? [];
     } catch (err) {
       commits = [];
-      errorMsg = err instanceof Error ? err.message : String(err);
+      error = err instanceof Error ? err.message : String(err);
     } finally {
       loading = false;
     }
   }
-
-  async function pickFolder() {
-    try {
-      const selected = await GitService.SelectDirectory();
-      if (selected) {
-        repoPath = selected;
-        await loadHistory(selected);
-      }
-    } catch (err) {
-      errorMsg = err instanceof Error ? err.message : String(err);
-    }
-  }
 </script>
 
-<main class="flex h-full w-full flex-col bg-neutral-950 p-4 pt-12 text-neutral-200">
-  <form
-    class="mb-4 flex gap-2"
-    onsubmit={(e) => {
-      e.preventDefault();
-      loadHistory();
-    }}
-  >
-    <input
-      type="text"
-      bind:value={repoPath}
-      placeholder="/path/to/git/repo"
-      class="flex-1 rounded border border-neutral-800 bg-neutral-900 px-3 py-1.5 font-mono text-sm text-neutral-100 outline-none focus:border-neutral-600"
-    />
-    <button
-      type="button"
-      onclick={pickFolder}
-      class="rounded border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-sm hover:bg-neutral-800"
-    >
-      Klasör Seç
-    </button>
-    <button
-      type="submit"
-      disabled={loading || !repoPath.trim()}
-      class="rounded bg-neutral-200 px-3 py-1.5 text-sm font-medium text-neutral-950 hover:bg-white disabled:opacity-50"
-    >
-      {loading ? "Yükleniyor..." : "Geçmişi Getir"}
-    </button>
-  </form>
-
-  {#if errorMsg}
-    <div class="mb-3 rounded border border-red-900 bg-red-950/50 px-3 py-2 text-sm text-red-300">
-      {errorMsg}
-    </div>
-  {/if}
-
-  <div class="flex-1 overflow-y-auto border-t border-neutral-900">
-    {#each commits as commit (commit.hash)}
-      <div class="flex items-baseline gap-3 border-b border-neutral-900 py-2 text-sm">
-        <code class="shrink-0 font-mono text-xs text-amber-400">{commit.shortHash}</code>
-        <span class="min-w-0 flex-1 truncate">{commit.subject}</span>
-        <span class="shrink-0 text-xs text-neutral-400">{commit.authorName}</span>
-        <span class="shrink-0 font-mono text-xs text-neutral-500">
-          {new Date(commit.authorDate).toLocaleString()}
-        </span>
-      </div>
-    {:else}
-      {#if !loading && !errorMsg}
-        <p class="py-4 text-sm text-neutral-500">Commit geçmişini görmek için bir klasör yolu girin veya seçin.</p>
-      {/if}
-    {/each}
+<div class="flex h-full flex-col bg-app-bg text-app-text">
+  <TitleBar {repoName} onOpen={openRepo} />
+  <Toolbar {repoName} {branch} />
+  <div class="flex min-h-0 flex-1">
+    <Sidebar {branch} />
+    <CommitList {commits} {branch} {loading} {error} onOpen={openRepo} />
   </div>
-</main>
+  <StatusBar {status} commitCount={commits.length} />
+</div>

@@ -22,7 +22,7 @@ func (s *GitService) SelectDirectory() (string, error) {
 	}
 
 	return app.Dialog.OpenFile().
-		SetTitle("Git Deposu Klasörü Seç").
+		SetTitle("Select Git Repository Folder").
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		PromptForSingleSelection()
