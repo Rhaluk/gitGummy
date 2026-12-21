@@ -15,8 +15,9 @@
 
   onMount(() => {
     const term = new Terminal({
-      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-      fontSize: 13,
+      fontFamily: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, monospace',
+      fontSize: 12,
+      lineHeight: 1.2,
       cursorBlink: true,
       theme: { background: "#1b1d23", foreground: "#d7dae0" },
     });
