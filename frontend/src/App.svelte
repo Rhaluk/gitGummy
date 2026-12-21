@@ -18,6 +18,14 @@
   const branch = $derived(repoPath ? "main" : "");
   const status = $derived(loading ? "Loading history..." : repoPath || "Ready");
 
+  async function openTerminal() {
+    try {
+      await GitService.OpenTerminal(repoPath);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   async function openRepo() {
     try {
       const selected = await GitService.SelectDirectory();
@@ -37,7 +45,7 @@
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar {repoName} onOpen={openRepo} />
-  <Toolbar {repoName} {branch} />
+  <Toolbar {repoName} {branch} onTerminal={openTerminal} />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} />
     <CommitList {commits} {branch} {loading} {error} onOpen={openRepo} />

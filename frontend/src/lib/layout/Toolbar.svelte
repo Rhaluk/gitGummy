@@ -12,9 +12,13 @@
   import IconTerminal from "~icons/lucide/square-terminal";
   import IconSearch from "~icons/lucide/search";
 
-  let { repoName, branch }: { repoName: string; branch: string } = $props();
+  let {
+    repoName,
+    branch,
+    onTerminal,
+  }: { repoName: string; branch: string; onTerminal: () => void } = $props();
 
-  type Action = { label: string; icon: Component; disabled?: boolean };
+  type Action = { label: string; icon: Component; disabled?: boolean; onclick?: () => void };
 
   const gitActions: Action[] = [
     { label: "Undo", icon: IconUndo, disabled: true },
@@ -30,6 +34,7 @@
 {#snippet actionButton(a: Action)}
   <button
     disabled={a.disabled}
+    onclick={a.onclick}
     class="flex w-14 flex-col items-center gap-1 rounded py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
   >
     <span class="text-[11px] text-current opacity-80">{a.label}</span>
@@ -61,7 +66,7 @@
       {@render actionButton(a)}
     {/each}
     <div class="mx-2 h-10 w-px bg-app-border"></div>
-    {@render actionButton({ label: "Terminal", icon: IconTerminal })}
+    {@render actionButton({ label: "Terminal", icon: IconTerminal, disabled: !repoName, onclick: onTerminal })}
   </div>
 
   {@render actionButton({ label: "Search", icon: IconSearch })}
