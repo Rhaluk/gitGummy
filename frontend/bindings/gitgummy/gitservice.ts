@@ -49,6 +49,27 @@ export function GetRecentRepos(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * ListRemotes returns the configured remote names for the repository at repoPath.
+ */
+export function ListRemotes(repoPath: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2290322204, repoPath);
+}
+
+/**
+ * PullRepo runs `git pull` (from the specified remote if non-empty) in repoPath.
+ */
+export function PullRepo(repoPath: string, remote: string): $CancellablePromise<string> {
+    return $Call.ByID(2768603762, repoPath, remote);
+}
+
+/**
+ * PushRepo runs `git push` (to the specified remote if non-empty) in repoPath.
+ */
+export function PushRepo(repoPath: string, remote: string): $CancellablePromise<string> {
+    return $Call.ByID(2036249941, repoPath, remote);
+}
+
+/**
  * SelectDirectory opens a native folder picker dialog and returns the selected directory path.
  */
 export function SelectDirectory(): $CancellablePromise<string> {

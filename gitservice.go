@@ -33,6 +33,21 @@ func (s *GitService) GetCommitHistory(repoPath string, limit int) ([]git.Commit,
 	return git.GetCommitHistory(repoPath, limit)
 }
 
+// ListRemotes returns the configured remote names for the repository at repoPath.
+func (s *GitService) ListRemotes(repoPath string) ([]string, error) {
+	return git.ListRemotes(repoPath)
+}
+
+// PullRepo runs `git pull` (from the specified remote if non-empty) in repoPath.
+func (s *GitService) PullRepo(repoPath string, remote string) (string, error) {
+	return git.Pull(repoPath, remote)
+}
+
+// PushRepo runs `git push` (to the specified remote if non-empty) in repoPath.
+func (s *GitService) PushRepo(repoPath string, remote string) (string, error) {
+	return git.Push(repoPath, remote)
+}
+
 // GetRecentRepos returns the list of recently opened repository paths.
 func (s *GitService) GetRecentRepos() []string {
 	if s.recentStore == nil {

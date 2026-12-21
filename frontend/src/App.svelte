@@ -10,19 +10,28 @@
   import CommitList from "./lib/layout/CommitList.svelte";
   import StatusBar from "./lib/layout/StatusBar.svelte";
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
+  import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
 
   let repoPath = $state("");
   let commits = $state<Commit[]>([]);
+  let remotes = $state<string[]>([]);
+  let pullRemote = $state("");
+  let pushRemote = $state("");
   let recentRepos = $state<string[]>([]);
   let isMac = $state(true);
   let loading = $state(false);
+  let syncing = $state(false);
+  let syncNote = $state("");
+  let pushRemotes = $state<string[] | null>(null);
   let error = $state("");
   let terminalOpen = $state(false);
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
   // Branch reading is not implemented on the backend yet.
   const branch = $derived(repoPath ? "main" : "");
-  const status = $derived(loading ? "Loading history..." : repoPath || "Ready");
+  const status = $derived(
+    syncNote || (loading ? "Loading history..." : repoPath || "Ready"),
+  );
 
   onMount(() => {
     GitService.GetOS()
@@ -55,15 +64,76 @@
   async function openRepoPath(targetPath: string) {
     repoPath = targetPath;
     loading = true;
+    syncNote = "";
     error = "";
     try {
-      commits = (await GitService.GetCommitHistory(targetPath, 0)) ?? [];
+      const [history, remoteList] = await Promise.all([
+        GitService.GetCommitHistory(targetPath, 0),
+        GitService.ListRemotes(targetPath),
+      ]);
+      commits = history ?? [];
+      remotes = remoteList ?? [];
+      const defaultRemote = remotes.includes("origin") ? "origin" : (remotes[0] ?? "");
+      pullRemote = defaultRemote;
+      pushRemote = defaultRemote;
       recentRepos = (await GitService.AddRecentRepo(targetPath)) ?? [];
     } catch (err) {
       commits = [];
+      remotes = [];
+      pullRemote = "";
+      pushRemote = "";
       error = err instanceof Error ? err.message : String(err);
     } finally {
       loading = false;
+    }
+  }
+
+  async function handlePull() {
+    if (!repoPath || syncing) return;
+    syncing = true;
+    syncNote = pullRemote ? `Pulling from ${pullRemote}...` : "Pulling...";
+    error = "";
+    try {
+      const out = await GitService.PullRepo(repoPath, pullRemote);
+      syncNote = out ? out.split("\n")[0] : "Pull completed";
+      commits = (await GitService.GetCommitHistory(repoPath, 0)) ?? [];
+    } catch (err) {
+      syncNote = "";
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  async function handlePush() {
+    if (!repoPath || syncing) return;
+    error = "";
+    if (remotes.length === 0) {
+      error = "No remotes configured for this repository";
+      return;
+    }
+    if (!pushRemote && remotes.length > 1) {
+      pushRemotes = remotes;
+      return;
+    }
+    await executePush(pushRemote || remotes[0]);
+  }
+
+  async function executePush(remote: string) {
+    pushRemotes = null;
+    if (!repoPath || syncing) return;
+    syncing = true;
+    syncNote = `Pushing to ${remote}...`;
+    error = "";
+    try {
+      const out = await GitService.PushRepo(repoPath, remote);
+      syncNote = out ? out.split("\n")[0] : `Pushed to ${remote}`;
+      commits = (await GitService.GetCommitHistory(repoPath, 0)) ?? [];
+    } catch (err) {
+      syncNote = "";
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      syncing = false;
     }
   }
 
@@ -95,7 +165,19 @@
     onOpenPath={openRepoPath}
     onClearRecent={clearRecent}
   />
-  <Toolbar {repoName} {branch} onTerminal={toggleTerminal} />
+  <Toolbar
+    {repoName}
+    {branch}
+    {remotes}
+    {pullRemote}
+    {pushRemote}
+    {syncing}
+    onPull={handlePull}
+    onPush={handlePush}
+    onSelectPullRemote={(r) => (pullRemote = r)}
+    onSelectPushRemote={(r) => (pushRemote = r)}
+    onTerminal={toggleTerminal}
+  />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} />
     <CommitList {commits} {branch} {loading} {error} onOpen={openRepo} />
@@ -104,6 +186,13 @@
     {#key repoPath}
       <TerminalPanel dir={repoPath} onClose={() => (terminalOpen = false)} />
     {/key}
+  {/if}
+  {#if pushRemotes}
+    <RemotePickerModal
+      remotes={pushRemotes}
+      onSelect={executePush}
+      onCancel={() => (pushRemotes = null)}
+    />
   {/if}
   <StatusBar {status} commitCount={commits.length} />
 </div>
