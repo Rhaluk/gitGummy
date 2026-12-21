@@ -8,6 +8,23 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as git$0 from "./internal/git/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as application$0 from "../github.com/wailsapp/wails/v3/pkg/application/models.js";
+
+/**
+ * AddRecentRepo records repoPath as recently opened and refreshes the macOS menu if present.
+ */
+export function AddRecentRepo(repoPath: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2365701143, repoPath);
+}
+
+/**
+ * ClearRecentRepos clears all saved recent repositories and refreshes the macOS menu if present.
+ */
+export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(901649190);
+}
 
 /**
  * GetCommitHistory returns the commit history for the repository at or containing repoPath.
@@ -18,8 +35,26 @@ export function GetCommitHistory(repoPath: string, limit: number): $CancellableP
 }
 
 /**
+ * GetOS returns the current operating system identifier (e.g. "darwin", "windows", "linux").
+ */
+export function GetOS(): $CancellablePromise<string> {
+    return $Call.ByID(2597135665);
+}
+
+/**
+ * GetRecentRepos returns the list of recently opened repository paths.
+ */
+export function GetRecentRepos(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2960567177);
+}
+
+/**
  * SelectDirectory opens a native folder picker dialog and returns the selected directory path.
  */
 export function SelectDirectory(): $CancellablePromise<string> {
     return $Call.ByID(3892089408);
+}
+
+export function SetRecentMenu(menu: application$0.Menu | null): $CancellablePromise<void> {
+    return $Call.ByID(3567156567, menu);
 }

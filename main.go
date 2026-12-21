@@ -4,6 +4,8 @@ import (
 	"embed"
 	"log"
 
+	"gitgummy/internal/recent"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -11,11 +13,14 @@ import (
 var assets embed.FS
 
 func main() {
+	recentStore := recent.NewStore("")
+	gitService := NewGitService(recentStore)
+
 	app := application.New(application.Options{
 		Name:        "GitGummy",
 		Description: "GitGummy - Git Client",
 		Services: []application.Service{
-			application.NewService(&GitService{}),
+			application.NewService(gitService),
 			application.NewService(&TerminalService{}),
 		},
 		Assets: application.AssetOptions{
@@ -25,6 +30,8 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
+
+	gitService.SetRecentMenu(setupMacMenu(app, recentStore))
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "GitGummy",
