@@ -3,6 +3,7 @@ module gitgummy
 go 1.26.0
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/wailsapp/wails/v3 v3.0.0
 )

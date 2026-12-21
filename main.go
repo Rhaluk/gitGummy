@@ -16,6 +16,7 @@ func main() {
 		Description: "GitGummy - Git Client",
 		Services: []application.Service{
 			application.NewService(&GitService{}),
+			application.NewService(&TerminalService{}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

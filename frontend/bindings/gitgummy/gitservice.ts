@@ -18,13 +18,6 @@ export function GetCommitHistory(repoPath: string, limit: number): $CancellableP
 }
 
 /**
- * OpenTerminal opens the system terminal application in the given directory.
- */
-export function OpenTerminal(dir: string): $CancellablePromise<void> {
-    return $Call.ByID(1346853645, dir);
-}
-
-/**
  * SelectDirectory opens a native folder picker dialog and returns the selected directory path.
  */
 export function SelectDirectory(): $CancellablePromise<string> {

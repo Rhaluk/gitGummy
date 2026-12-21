@@ -7,23 +7,21 @@
   import Sidebar from "./lib/layout/Sidebar.svelte";
   import CommitList from "./lib/layout/CommitList.svelte";
   import StatusBar from "./lib/layout/StatusBar.svelte";
+  import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
 
   let repoPath = $state("");
   let commits = $state<Commit[]>([]);
   let loading = $state(false);
   let error = $state("");
+  let terminalOpen = $state(false);
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
   // Branch reading is not implemented on the backend yet.
   const branch = $derived(repoPath ? "main" : "");
   const status = $derived(loading ? "Loading history..." : repoPath || "Ready");
 
-  async function openTerminal() {
-    try {
-      await GitService.OpenTerminal(repoPath);
-    } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
-    }
+  function toggleTerminal() {
+    terminalOpen = !terminalOpen;
   }
 
   async function openRepo() {
@@ -45,10 +43,15 @@
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar {repoName} onOpen={openRepo} />
-  <Toolbar {repoName} {branch} onTerminal={openTerminal} />
+  <Toolbar {repoName} {branch} onTerminal={toggleTerminal} />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} />
     <CommitList {commits} {branch} {loading} {error} onOpen={openRepo} />
   </div>
+  {#if terminalOpen && repoPath}
+    {#key repoPath}
+      <TerminalPanel dir={repoPath} onClose={() => (terminalOpen = false)} />
+    {/key}
+  {/if}
   <StatusBar {status} commitCount={commits.length} />
 </div>
