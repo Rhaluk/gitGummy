@@ -1,0 +1,112 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
+  import lottie from "lottie-web/build/player/lottie_light";
+  import splash from "../../assets/splash.json";
+
+  // Frame at which the bear has landed and the wordmark may rise in.
+  const LANDED_FRAME = 72;
+  const HOLD_MS = 250;
+  const REDUCED_MOTION_MS = 700;
+
+  let stage = $state<HTMLDivElement>()!;
+  let visible = $state(true);
+  let landed = $state(false);
+  const dismiss = () => (visible = false);
+
+  onMount(() => {
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const anim = lottie.loadAnimation({
+      container: stage,
+      renderer: "svg",
+      loop: false,
+      autoplay: !reduced,
+      // lottie-web mutates its input, so hand it a copy.
+      animationData: structuredClone(splash),
+    });
+
+    if (reduced) {
+      landed = true;
+      anim.goToAndStop(splash.op - 1, true);
+      timer = setTimeout(dismiss, REDUCED_MOTION_MS);
+    } else {
+      anim.addEventListener("enterFrame", () => {
+        if (anim.currentFrame >= LANDED_FRAME) landed = true;
+      });
+      anim.addEventListener("complete", () => {
+        timer = setTimeout(dismiss, HOLD_MS);
+      });
+    }
+
+    return () => {
+      clearTimeout(timer);
+      anim.destroy();
+    };
+  });
+</script>
+
+<svelte:window onkeydown={visible ? dismiss : undefined} />
+
+{#if visible}
+  <!-- Click or press any key to skip. -->
+  <div
+    class="splash drag"
+    role="presentation"
+    onclick={dismiss}
+    out:fade={{ duration: 280 }}
+  >
+    <div class="stage" bind:this={stage}></div>
+    <div class="wordmark" class:landed>Git<span>Gummy</span></div>
+  </div>
+{/if}
+
+<style>
+  .splash {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-app-bg);
+  }
+
+  .stage {
+    width: min(300px, 50vh);
+    aspect-ratio: 1;
+  }
+
+  .wordmark {
+    font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+    font-size: 38px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--color-app-text);
+    opacity: 0;
+  }
+
+  .wordmark span {
+    color: #ff5d72;
+  }
+
+  .wordmark.landed {
+    opacity: 1;
+    animation: rise 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.94);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wordmark.landed {
+      animation: none;
+    }
+  }
+</style>

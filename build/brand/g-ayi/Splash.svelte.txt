@@ -1,0 +1,101 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import lottie from "lottie-web/build/player/lottie_light";
+  import splash from "../../assets/splash.json";
+
+  const HOLD_MS = 350;
+  const REDUCED_MOTION_MS = 900;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  let stage = $state<HTMLDivElement>()!;
+  let visible = $state(true);
+  const dismiss = () => (visible = false);
+
+  // Closes to a point like an iris, uncovering the app behind it.
+  // 71% is just past half the diagonal, so the circle starts off screen.
+  function iris(_node: Element) {
+    return {
+      duration: reduced ? 200 : 420,
+      easing: (t: number) => t * t * (3 - 2 * t),
+      css: (t: number) =>
+        reduced ? `opacity: ${t}` : `clip-path: circle(${t * 71}% at 50% 50%)`,
+    };
+  }
+
+  onMount(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const anim = lottie.loadAnimation({
+      container: stage,
+      renderer: "svg",
+      loop: false,
+      autoplay: !reduced,
+      // lottie-web mutates its input, so hand it a copy.
+      animationData: structuredClone(splash),
+    });
+
+    if (reduced) {
+      anim.goToAndStop(splash.op - 1, true);
+      timer = setTimeout(dismiss, REDUCED_MOTION_MS);
+    } else {
+      anim.addEventListener("complete", () => {
+        timer = setTimeout(dismiss, HOLD_MS);
+      });
+    }
+
+    return () => {
+      clearTimeout(timer);
+      anim.destroy();
+    };
+  });
+</script>
+
+<svelte:window onkeydown={visible ? dismiss : undefined} />
+
+{#if visible}
+  <!-- Click or press any key to skip. -->
+  <div class="splash drag" role="presentation" onclick={dismiss} out:iris>
+    <div class="flood"></div>
+    <div class="stage" role="img" aria-label="GitGummy" bind:this={stage}></div>
+  </div>
+{/if}
+
+<style>
+  .splash {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    background: var(--color-app-bg);
+  }
+
+  /* The icon's gradient floods out from the centre before the G is drawn. */
+  .flood {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#ff8a5c, #f0306e);
+    animation: flood 380ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+
+  .stage {
+    position: relative;
+    width: min(720px, 84vw);
+    aspect-ratio: 17 / 8;
+  }
+
+  @keyframes flood {
+    from {
+      clip-path: circle(0% at 50% 50%);
+    }
+    to {
+      clip-path: circle(71% at 50% 50%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .flood {
+      animation: none;
+    }
+  }
+</style>

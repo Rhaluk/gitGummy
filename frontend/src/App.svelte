@@ -11,6 +11,7 @@
   import StatusBar from "./lib/layout/StatusBar.svelte";
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
+  import Splash from "./lib/layout/Splash.svelte";
 
   let repoPath = $state("");
   let commits = $state<Commit[]>([]);
@@ -196,3 +197,5 @@
   {/if}
   <StatusBar {status} commitCount={commits.length} />
 </div>
+
+<Splash />
