@@ -35,6 +35,16 @@ func (s *GitService) GetCommitHistory(repoPath string, limit int) ([]git.Commit,
 	return git.GetCommitHistory(repoPath, limit)
 }
 
+// GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
+func (s *GitService) GetWorkingStatus(repoPath string) (git.WorkingStatus, error) {
+	return git.GetWorkingStatus(repoPath)
+}
+
+// GetFileDiff returns the unified diff of one changed file in repoPath.
+func (s *GitService) GetFileDiff(repoPath, file string, staged, untracked bool) (string, error) {
+	return git.GetFileDiff(repoPath, file, staged, untracked)
+}
+
 // ListRemotes returns the configured remote names for the repository at repoPath.
 func (s *GitService) ListRemotes(repoPath string) ([]string, error) {
 	return git.ListRemotes(repoPath)

@@ -16,3 +16,31 @@ export interface Commit {
     "committerDate": string;
     "parents": string[] | null;
 }
+
+/**
+ * FileChange is one changed file. Index and Worktree hold git's single-letter
+ * status codes (M, A, D, R, ?) or a space when that side is unchanged.
+ */
+export interface FileChange {
+    "path": string;
+    "index": string;
+    "worktree": string;
+}
+
+/**
+ * WorkingStatus summarizes uncommitted changes in a repository.
+ */
+export interface WorkingStatus {
+    /**
+     * Total is the number of changed files (staged, unstaged or untracked).
+     */
+    "total": number;
+    "staged": number;
+    "unstaged": number;
+    "untracked": number;
+
+    /**
+     * Files lists every changed file in git's output order.
+     */
+    "files": FileChange[] | null;
+}

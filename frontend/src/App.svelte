@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitService } from "../bindings/gitgummy";
-  import type { Commit } from "../bindings/gitgummy/internal/git/models";
+  import type { Commit, WorkingStatus } from "../bindings/gitgummy/internal/git/models";
   import { folderName } from "./lib/format";
   import TitleBar from "./lib/layout/TitleBar.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
@@ -11,6 +11,7 @@
   import StatusBar from "./lib/layout/StatusBar.svelte";
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
+  import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
   import Splash from "./lib/layout/Splash.svelte";
 
   type Tab = { id: number; path: string };
@@ -22,6 +23,7 @@
   let loadSeq = 0;
   let repoPath = $derived(tabs.find((t) => t.id === activeId)?.path ?? "");
   let commits = $state<Commit[]>([]);
+  let work = $state<WorkingStatus | null>(null);
   let remotes = $state<string[]>([]);
   let pullRemote = $state("");
   let pushRemote = $state("");
@@ -33,6 +35,7 @@
   let pushRemotes = $state<string[] | null>(null);
   let error = $state("");
   let terminalOpen = $state(false);
+  let changesOpen = $state(false);
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
   const tabItems = $derived(
@@ -99,6 +102,7 @@
 
   function resetView() {
     commits = [];
+    work = null;
     remotes = [];
     pullRemote = "";
     pushRemote = "";
@@ -170,12 +174,14 @@
     syncNote = "";
     error = "";
     try {
-      const [history, remoteList] = await Promise.all([
+      const [history, remoteList, status] = await Promise.all([
         GitService.GetCommitHistory(targetPath, 0),
         GitService.ListRemotes(targetPath),
+        GitService.GetWorkingStatus(targetPath).catch(() => null),
       ]);
       if (seq !== loadSeq) return;
       commits = history ?? [];
+      work = status;
       remotes = remoteList ?? [];
       const defaultRemote = remotes.includes("origin") ? "origin" : (remotes[0] ?? "");
       pullRemote = defaultRemote;
@@ -190,6 +196,18 @@
     }
   }
 
+  // Re-read uncommitted changes, e.g. after returning from an editor or terminal.
+  async function refreshWork() {
+    const path = repoPath;
+    if (!path || loading) return;
+    try {
+      const status = await GitService.GetWorkingStatus(path);
+      if (path === repoPath) work = status;
+    } catch {
+      // Keep the last known status.
+    }
+  }
+
   async function handlePull() {
     if (!repoPath || syncing) return;
     syncing = true;
@@ -199,6 +217,7 @@
       const out = await GitService.PullRepo(repoPath, pullRemote);
       syncNote = out ? out.split("\n")[0] : "Pull completed";
       commits = (await GitService.GetCommitHistory(repoPath, 0)) ?? [];
+      void refreshWork();
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
@@ -231,6 +250,7 @@
       const out = await GitService.PushRepo(repoPath, remote);
       syncNote = out ? out.split("\n")[0] : `Pushed to ${remote}`;
       commits = (await GitService.GetCommitHistory(repoPath, 0)) ?? [];
+      void refreshWork();
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
@@ -257,6 +277,8 @@
     }
   }
 </script>
+
+<svelte:window onfocus={refreshWork} />
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar
@@ -286,7 +308,19 @@
   />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} />
-    <CommitList {commits} {branch} {loading} {error} onOpen={openRepo} />
+    <CommitList
+      {commits}
+      {work}
+      {branch}
+      {loading}
+      {error}
+      onOpen={openRepo}
+      onSelectWip={() => (changesOpen = true)}
+      onSelectCommit={() => (changesOpen = false)}
+    />
+    {#if changesOpen && repoPath}
+      <ChangesPanel {repoPath} {work} onClose={() => (changesOpen = false)} />
+    {/if}
   </div>
   {#if terminalOpen && repoPath}
     {#key repoPath}

@@ -38,6 +38,13 @@ export function GetCommitHistory(repoPath: string, limit: number): $CancellableP
 }
 
 /**
+ * GetFileDiff returns the unified diff of one changed file in repoPath.
+ */
+export function GetFileDiff(repoPath: string, file: string, staged: boolean, untracked: boolean): $CancellablePromise<string> {
+    return $Call.ByID(1333579366, repoPath, file, staged, untracked);
+}
+
+/**
  * GetOS returns the current operating system identifier (e.g. "darwin", "windows", "linux").
  */
 export function GetOS(): $CancellablePromise<string> {
@@ -56,6 +63,13 @@ export function GetRecentRepos(): $CancellablePromise<string[] | null> {
  */
 export function GetSession(): $CancellablePromise<session$0.State> {
     return $Call.ByID(2809036305);
+}
+
+/**
+ * GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
+ */
+export function GetWorkingStatus(repoPath: string): $CancellablePromise<git$0.WorkingStatus> {
+    return $Call.ByID(1456741040, repoPath);
 }
 
 /**
