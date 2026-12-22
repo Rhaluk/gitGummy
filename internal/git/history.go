@@ -3,14 +3,11 @@ package git
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
-
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 var (
@@ -32,9 +29,13 @@ type Commit struct {
 	Parents       []string  `json:"parents"`
 }
 
-// GetCommitHistory opens the Git repository at (or containing) repoPath and
-// returns commits reachable from HEAD ordered by committer time.
+// GetCommitHistory returns commits reachable from HEAD of the Git repository at
+// (or containing) repoPath, newest first.
 // If limit > 0, at most limit commits are returned; if limit <= 0, all reachable commits are returned.
+//
+// It shells out to git rather than using go-git: go-git only reads packs named
+// "pack-*", so repositories whose packs git itself names differently (for
+// example "loose-*" from `git maintenance`) fail with "object not found".
 func GetCommitHistory(repoPath string, limit int) ([]Commit, error) {
 	resolved, err := resolvePath(repoPath)
 	if err != nil {
@@ -49,77 +50,71 @@ func GetCommitHistory(repoPath string, limit int) ([]Commit, error) {
 		resolved = filepath.Dir(resolved)
 	}
 
-	repo, err := gogit.PlainOpenWithOptions(resolved, &gogit.PlainOpenOptions{
-		DetectDotGit:          true,
-		EnableDotGitCommonDir: true,
-	})
-	if err != nil {
-		if errors.Is(err, gogit.ErrRepositoryNotExists) {
+	if _, err := runGitRaw(resolved, "rev-parse", "--git-dir"); err != nil {
+		if strings.Contains(err.Error(), "not a git repository") {
 			return nil, fmt.Errorf("%w: %s", ErrNotARepository, resolved)
 		}
 		return nil, fmt.Errorf("failed to open repository at %q: %w", resolved, err)
 	}
-
-	head, err := repo.Head()
-	if err != nil {
-		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			// Repository is initialized (`git init`) but has no commits yet.
-			return []Commit{}, nil
-		}
-		return nil, fmt.Errorf("failed to resolve HEAD: %w", err)
+	if !hasHead(resolved) {
+		// Repository is initialized (`git init`) but has no commits yet.
+		return []Commit{}, nil
 	}
 
-	iter, err := repo.Log(&gogit.LogOptions{
-		From:  head.Hash(),
-		Order: gogit.LogOrderCommitterTime,
-	})
+	args := []string{"log", "--no-color", "--format=" + logFormat}
+	if limit > 0 {
+		args = append(args, "-n", strconv.Itoa(limit))
+	}
+	out, err := runGitRaw(resolved, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read commit log: %w", err)
 	}
-	defer iter.Close()
+	return parseLog(out)
+}
 
+// Fields are separated by US (0x1f) and records end with NUL, so commit
+// messages can contain any text.
+const logFormat = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%B%x00"
+
+func parseLog(out string) ([]Commit, error) {
 	commits := make([]Commit, 0)
-	for {
-		if limit > 0 && len(commits) >= limit {
-			break
+	for _, rec := range strings.Split(out, "\x00") {
+		rec = strings.TrimLeft(rec, "\n")
+		if rec == "" {
+			continue
 		}
-
-		c, err := iter.Next()
+		f := strings.SplitN(rec, "\x1f", 8)
+		if len(f) != 8 {
+			return nil, fmt.Errorf("unexpected git log record: %q", rec)
+		}
+		authorDate, err := time.Parse(time.RFC3339, f[4])
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return nil, fmt.Errorf("failed while iterating commits: %w", err)
+			return nil, fmt.Errorf("bad author date %q: %w", f[4], err)
+		}
+		committerDate, err := time.Parse(time.RFC3339, f[6])
+		if err != nil {
+			return nil, fmt.Errorf("bad committer date %q: %w", f[6], err)
 		}
 
-		hash := c.Hash.String()
+		hash := f[0]
 		shortHash := hash
 		if len(shortHash) > 7 {
 			shortHash = shortHash[:7]
 		}
-
-		trimmedMsg := strings.TrimSpace(c.Message)
-		subject := firstLine(trimmedMsg)
-
-		parents := make([]string, len(c.ParentHashes))
-		for i, p := range c.ParentHashes {
-			parents[i] = p.String()
-		}
-
+		msg := strings.TrimSpace(f[7])
 		commits = append(commits, Commit{
 			Hash:          hash,
 			ShortHash:     shortHash,
-			Subject:       subject,
-			Message:       trimmedMsg,
-			AuthorName:    c.Author.Name,
-			AuthorEmail:   c.Author.Email,
-			AuthorDate:    c.Author.When,
-			CommitterName: c.Committer.Name,
-			CommitterDate: c.Committer.When,
-			Parents:       parents,
+			Subject:       firstLine(msg),
+			Message:       msg,
+			AuthorName:    f[2],
+			AuthorEmail:   f[3],
+			AuthorDate:    authorDate,
+			CommitterName: f[5],
+			CommitterDate: committerDate,
+			Parents:       strings.Fields(f[1]),
 		})
 	}
-
 	return commits, nil
 }
 

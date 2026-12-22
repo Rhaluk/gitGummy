@@ -3,7 +3,9 @@ package git
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,5 +122,49 @@ func TestGetCommitHistoryErrors(t *testing.T) {
 	nonRepo := t.TempDir()
 	if _, err := GetCommitHistory(nonRepo, 0); !errors.Is(err, ErrNotARepository) {
 		t.Errorf("expected ErrNotARepository, got %v", err)
+	}
+}
+
+// Regression: git names some packs "loose-*" (e.g. after `git maintenance`),
+// which go-git cannot read ("object not found").
+func TestGetCommitHistoryNonStandardPackNames(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, out)
+		}
+	}
+	run("init", "-b", "main")
+	run("config", "user.name", "Test")
+	run("config", "user.email", "test@example.com")
+	for _, msg := range []string{"one", "two\n\nbody text"} {
+		run("commit", "--allow-empty", "-m", msg)
+	}
+	run("repack", "-a", "-d")
+
+	packDir := filepath.Join(dir, ".git", "objects", "pack")
+	entries, err := os.ReadDir(packDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "pack-") {
+			old := filepath.Join(packDir, e.Name())
+			if err := os.Rename(old, filepath.Join(packDir, "loose-"+strings.TrimPrefix(e.Name(), "pack-"))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	commits, err := GetCommitHistory(dir, 0)
+	if err != nil {
+		t.Fatalf("GetCommitHistory: %v", err)
+	}
+	if len(commits) != 2 || commits[0].Subject != "two" || commits[0].Message != "two\n\nbody text" || len(commits[0].Parents) != 1 {
+		t.Fatalf("unexpected commits: %+v", commits)
+	}
+	if limited, _ := GetCommitHistory(dir, 1); len(limited) != 1 {
+		t.Fatalf("limit not applied: %d", len(limited))
 	}
 }
