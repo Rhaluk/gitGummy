@@ -40,7 +40,11 @@
       .catch(() => {});
 
     GitService.GetRecentRepos()
-      .then((list) => (recentRepos = list ?? []))
+      .then((list) => {
+        recentRepos = list ?? [];
+        // Reopen the last repository (list is most-recent-first).
+        if (recentRepos[0] && !repoPath) void openRepoPath(recentRepos[0]);
+      })
       .catch(() => {});
 
     const offSelect = Events.On("repo:select", () => void openRepo());
