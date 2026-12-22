@@ -11,14 +11,22 @@
   import IconTrash from "~icons/lucide/trash-2";
 
   let {
-    repoName,
+    tabs = [],
+    activeId = -1,
+    onSelectTab,
+    onCloseTab,
+    onNewTab,
     isMac = true,
     recentRepos = [],
     onOpen,
     onOpenPath,
     onClearRecent,
   }: {
-    repoName: string;
+    tabs?: { id: number; title: string; path: string }[];
+    activeId?: number;
+    onSelectTab: (id: number) => void;
+    onCloseTab: (id: number) => void;
+    onNewTab: () => void;
     isMac?: boolean;
     recentRepos?: string[];
     onOpen: () => void;
@@ -106,18 +114,34 @@
     </div>
   {/if}
 
-  {#if repoName}
-    <div class="no-drag flex h-full items-center gap-2 border-x border-app-border bg-app-panel px-4 text-app-text">
-      <IconBranch class="size-3.5 text-app-muted" />
-      <span class="font-medium">{repoName}</span>
-      <IconX class="size-3.5 text-app-muted hover:text-app-text" />
-    </div>
-  {/if}
+  <div class="flex h-full min-w-0 items-center overflow-x-auto">
+    {#each tabs as tab (tab.id)}
+      {@const active = tab.id === activeId}
+      <div
+        class="no-drag group flex h-full max-w-48 shrink-0 items-center gap-2 border-r border-app-border pr-1.5 pl-3 {active
+          ? 'bg-app-panel text-app-text'
+          : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+        title={tab.path || "New Tab"}
+      >
+        <button class="flex min-w-0 items-center gap-2" onclick={() => onSelectTab(tab.id)}>
+          <IconBranch class="size-3.5 shrink-0" />
+          <span class="truncate {active ? 'font-medium' : ''}">{tab.title}</span>
+        </button>
+        <button
+          class="rounded p-0.5 hover:bg-app-border"
+          title="Close tab"
+          onclick={() => onCloseTab(tab.id)}
+        >
+          <IconX class="size-3.5" />
+        </button>
+      </div>
+    {/each}
+  </div>
 
   <button
     class="no-drag ml-1 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
     title="New tab"
-    onclick={onOpen}
+    onclick={onNewTab}
   >
     <IconPlus class="size-4" />
   </button>

@@ -5,17 +5,19 @@ import (
 
 	"gitgummy/internal/git"
 	"gitgummy/internal/recent"
+	"gitgummy/internal/session"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type GitService struct {
-	recentStore *recent.Store
-	recentMenu  *application.Menu
+	recentStore  *recent.Store
+	recentMenu   *application.Menu
+	sessionStore *session.Store
 }
 
-func NewGitService(store *recent.Store) *GitService {
-	return &GitService{recentStore: store}
+func NewGitService(store *recent.Store, sessions *session.Store) *GitService {
+	return &GitService{recentStore: store, sessionStore: sessions}
 }
 
 func (s *GitService) SetRecentMenu(menu *application.Menu) {
@@ -46,6 +48,21 @@ func (s *GitService) PullRepo(repoPath string, remote string) (string, error) {
 // PushRepo runs `git push` (to the specified remote if non-empty) in repoPath.
 func (s *GitService) PushRepo(repoPath string, remote string) (string, error) {
 	return git.Push(repoPath, remote)
+}
+
+// GetSession returns the saved tab layout from the previous run.
+func (s *GitService) GetSession() session.State {
+	if s.sessionStore == nil {
+		return session.State{Tabs: []string{}}
+	}
+	return s.sessionStore.Load()
+}
+
+// SaveSession stores the current tab layout.
+func (s *GitService) SaveSession(state session.State) {
+	if s.sessionStore != nil {
+		s.sessionStore.Save(state)
+	}
 }
 
 // GetRecentRepos returns the list of recently opened repository paths.

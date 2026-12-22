@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as git$0 from "./internal/git/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as session$0 from "./internal/session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as application$0 from "../github.com/wailsapp/wails/v3/pkg/application/models.js";
 
 /**
@@ -49,6 +52,13 @@ export function GetRecentRepos(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * GetSession returns the saved tab layout from the previous run.
+ */
+export function GetSession(): $CancellablePromise<session$0.State> {
+    return $Call.ByID(2809036305);
+}
+
+/**
  * ListRemotes returns the configured remote names for the repository at repoPath.
  */
 export function ListRemotes(repoPath: string): $CancellablePromise<string[] | null> {
@@ -67,6 +77,13 @@ export function PullRepo(repoPath: string, remote: string): $CancellablePromise<
  */
 export function PushRepo(repoPath: string, remote: string): $CancellablePromise<string> {
     return $Call.ByID(2036249941, repoPath, remote);
+}
+
+/**
+ * SaveSession stores the current tab layout.
+ */
+export function SaveSession(state: session$0.State): $CancellablePromise<void> {
+    return $Call.ByID(2612748548, state);
 }
 
 /**

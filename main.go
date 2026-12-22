@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"gitgummy/internal/recent"
+	"gitgummy/internal/session"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -14,7 +15,7 @@ var assets embed.FS
 
 func main() {
 	recentStore := recent.NewStore("")
-	gitService := NewGitService(recentStore)
+	gitService := NewGitService(recentStore, session.NewStore(""))
 
 	app := application.New(application.Options{
 		Name:        "GitGummy",

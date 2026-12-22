@@ -13,7 +13,14 @@
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
 
-  let repoPath = $state("");
+  type Tab = { id: number; path: string };
+
+  let tabs = $state<Tab[]>([]);
+  let activeId = $state(-1);
+  let nextTabId = 1;
+  let sessionReady = false;
+  let loadSeq = 0;
+  let repoPath = $derived(tabs.find((t) => t.id === activeId)?.path ?? "");
   let commits = $state<Commit[]>([]);
   let remotes = $state<string[]>([]);
   let pullRemote = $state("");
@@ -28,6 +35,16 @@
   let terminalOpen = $state(false);
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
+  const tabItems = $derived(
+    tabs.map((t) => ({ id: t.id, title: t.path ? folderName(t.path) : "New Tab", path: t.path })),
+  );
+
+  // Persist open tabs and the active one so the next launch restores them.
+  $effect(() => {
+    const paths = tabs.map((t) => t.path).filter(Boolean);
+    const active = repoPath;
+    if (sessionReady) void GitService.SaveSession({ tabs: paths, active });
+  });
   // Branch reading is not implemented on the backend yet.
   const branch = $derived(repoPath ? "main" : "");
   const status = $derived(
@@ -39,13 +56,7 @@
       .then((os) => (isMac = os === "darwin"))
       .catch(() => {});
 
-    GitService.GetRecentRepos()
-      .then((list) => {
-        recentRepos = list ?? [];
-        // Reopen the last repository (list is most-recent-first).
-        if (recentRepos[0] && !repoPath) void openRepoPath(recentRepos[0]);
-      })
-      .catch(() => {});
+    void restoreSession();
 
     const offSelect = Events.On("repo:select", () => void openRepo());
     const offOpen = Events.On("repo:open", (ev: { data: string }) => {
@@ -66,8 +77,95 @@
     terminalOpen = !terminalOpen;
   }
 
+  async function restoreSession() {
+    try {
+      recentRepos = (await GitService.GetRecentRepos()) ?? [];
+      const saved = await GitService.GetSession();
+      let paths = saved?.tabs ?? [];
+      // First run after upgrade: fall back to the last recent repository.
+      if (paths.length === 0 && recentRepos[0]) paths = [recentRepos[0]];
+      tabs = paths.map((path) => ({ id: nextTabId++, path }));
+      const active = tabs.find((t) => t.path === saved?.active) ?? tabs[tabs.length - 1];
+      if (active) {
+        activeId = active.id;
+        await loadRepo(active.path);
+      }
+    } catch {
+      // Best effort: start with no tabs.
+    } finally {
+      sessionReady = true;
+    }
+  }
+
+  function resetView() {
+    commits = [];
+    remotes = [];
+    pullRemote = "";
+    pushRemote = "";
+    syncNote = "";
+    error = "";
+    loading = false;
+  }
+
+  function newTab() {
+    const id = nextTabId++;
+    tabs = [...tabs, { id, path: "" }];
+    activeId = id;
+    loadSeq++;
+    resetView();
+  }
+
+  function selectTab(id: number) {
+    if (id === activeId) return;
+    activeId = id;
+    const path = tabs.find((t) => t.id === id)?.path ?? "";
+    if (path) void loadRepo(path);
+    else {
+      loadSeq++;
+      resetView();
+    }
+  }
+
+  function closeTab(id: number) {
+    const idx = tabs.findIndex((t) => t.id === id);
+    if (idx < 0) return;
+    tabs = tabs.filter((t) => t.id !== id);
+    if (id !== activeId) return;
+    const next = tabs[Math.min(idx, tabs.length - 1)];
+    if (next) {
+      activeId = next.id;
+      if (next.path) void loadRepo(next.path);
+      else {
+        loadSeq++;
+        resetView();
+      }
+    } else {
+      activeId = -1;
+      loadSeq++;
+      resetView();
+    }
+  }
+
+  // Open a repo: focus its tab if open, reuse an empty active tab, else add a tab.
   async function openRepoPath(targetPath: string) {
-    repoPath = targetPath;
+    const existing = tabs.find((t) => t.path === targetPath);
+    if (existing) {
+      activeId = existing.id;
+    } else {
+      const active = tabs.find((t) => t.id === activeId);
+      if (active && !active.path) {
+        active.path = targetPath;
+      } else {
+        const id = nextTabId++;
+        tabs = [...tabs, { id, path: targetPath }];
+        activeId = id;
+      }
+    }
+    await loadRepo(targetPath);
+  }
+
+  async function loadRepo(targetPath: string) {
+    const seq = ++loadSeq;
     loading = true;
     syncNote = "";
     error = "";
@@ -76,6 +174,7 @@
         GitService.GetCommitHistory(targetPath, 0),
         GitService.ListRemotes(targetPath),
       ]);
+      if (seq !== loadSeq) return;
       commits = history ?? [];
       remotes = remoteList ?? [];
       const defaultRemote = remotes.includes("origin") ? "origin" : (remotes[0] ?? "");
@@ -83,13 +182,11 @@
       pushRemote = defaultRemote;
       recentRepos = (await GitService.AddRecentRepo(targetPath)) ?? [];
     } catch (err) {
-      commits = [];
-      remotes = [];
-      pullRemote = "";
-      pushRemote = "";
+      if (seq !== loadSeq) return;
+      resetView();
       error = err instanceof Error ? err.message : String(err);
     } finally {
-      loading = false;
+      if (seq === loadSeq) loading = false;
     }
   }
 
@@ -163,7 +260,11 @@
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar
-    {repoName}
+    tabs={tabItems}
+    {activeId}
+    onSelectTab={selectTab}
+    onCloseTab={closeTab}
+    onNewTab={newTab}
     {isMac}
     {recentRepos}
     onOpen={openRepo}
