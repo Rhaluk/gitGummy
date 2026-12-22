@@ -103,7 +103,7 @@
   const dirName = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 </script>
 
-<aside class="flex w-[28rem] min-w-0 shrink-0 flex-col border-l border-app-border bg-app-panel">
+<aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
     <span class="font-mono text-[11px] tracking-wide text-app-muted">
       CHANGES{work?.total ? ` · ${work.total}` : ""}
