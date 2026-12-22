@@ -1,84 +1,62 @@
 <script lang="ts">
   import { GitService } from "../../../bindings/gitgummy";
-  import type { FileChange, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
+  import type { WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
   import IconX from "~icons/lucide/x";
 
   let {
     repoPath,
     work,
     onClose,
-  }: { repoPath: string; work: WorkingStatus | null; onClose: () => void } = $props();
+    activeKey,
+    onOpenFile,
+    onCommitted,
+  }: {
+    repoPath: string;
+    work: WorkingStatus | null;
+    onClose: () => void;
+    activeKey: string;
+    onOpenFile: (path: string, untracked: boolean) => void;
+    onCommitted: () => void | Promise<void>;
+  } = $props();
 
-  type Group = "staged" | "unstaged" | "untracked";
-  type Entry = { key: string; group: Group; file: FileChange; code: string };
+  let summary = $state("");
+  let description = $state("");
+  let committing = $state(false);
+  let commitError = $state("");
 
-  const files = $derived(work?.files ?? []);
-
-  const entries = $derived.by(() => {
-    const out: Entry[] = [];
-    for (const f of files) {
-      if (f.index === "?" && f.worktree === "?") {
-        out.push({ key: `untracked:${f.path}`, group: "untracked", file: f, code: "U" });
-        continue;
-      }
-      if (f.index !== " ") out.push({ key: `staged:${f.path}`, group: "staged", file: f, code: f.index });
-      if (f.worktree !== " ") out.push({ key: `unstaged:${f.path}`, group: "unstaged", file: f, code: f.worktree });
+  async function commit() {
+    if (!summary.trim() || committing) return;
+    committing = true;
+    commitError = "";
+    try {
+      await GitService.CommitAll(repoPath, summary, description);
+      summary = "";
+      description = "";
+      await onCommitted();
+    } catch (err) {
+      commitError = err instanceof Error ? err.message : String(err);
+    } finally {
+      committing = false;
     }
-    return out;
-  });
+  }
 
-  const groups = $derived(
-    (
-      [
-        { id: "staged", title: "Staged" },
-        { id: "unstaged", title: "Changes" },
-        { id: "untracked", title: "Untracked" },
-      ] as { id: Group; title: string }[]
-    )
-      .map((g) => ({ ...g, items: entries.filter((e) => e.group === g.id) }))
-      .filter((g) => g.items.length > 0),
+  function onSummaryKey(e: KeyboardEvent) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void commit();
+    }
+  }
+
+  type Entry = { path: string; code: string; untracked: boolean };
+
+  // One row per file; staged and unstaged edits of a file are merged.
+  const entries = $derived(
+    (work?.files ?? []).map((f): Entry => {
+      if (f.index === "?" && f.worktree === "?") return { path: f.path, code: "U", untracked: true };
+      const code = f.index === "A" ? "A" : f.worktree !== " " ? f.worktree : f.index;
+      return { path: f.path, code, untracked: false };
+    }),
   );
-
-  let selectedKey = $state("");
-  let diff = $state("");
-  let diffError = $state("");
-  let loadingDiff = $state(false);
-  let seq = 0;
-
-  const selected = $derived(entries.find((e) => e.key === selectedKey));
-
-  // Keep a valid selection: pick the first entry, or drop one that disappeared.
-  $effect(() => {
-    if (!entries.some((e) => e.key === selectedKey)) selectedKey = entries[0]?.key ?? "";
-  });
-
-  // Reload the diff when the selection or the underlying status changes.
-  $effect(() => {
-    const e = selected;
-    void work;
-    const path = repoPath;
-    if (!e) {
-      diff = "";
-      diffError = "";
-      return;
-    }
-    const mySeq = ++seq;
-    loadingDiff = true;
-    GitService.GetFileDiff(path, e.file.path, e.group === "staged", e.group === "untracked")
-      .then((out) => {
-        if (mySeq !== seq) return;
-        diff = out;
-        diffError = "";
-      })
-      .catch((err) => {
-        if (mySeq !== seq) return;
-        diff = "";
-        diffError = err instanceof Error ? err.message : String(err);
-      })
-      .finally(() => {
-        if (mySeq === seq) loadingDiff = false;
-      });
-  });
 
   const codeColor: Record<string, string> = {
     M: "text-amber-400",
@@ -89,16 +67,6 @@
     U: "text-emerald-400",
   };
 
-  function lineClass(line: string): string {
-    if (line.startsWith("+++") || line.startsWith("---")) return "text-app-muted";
-    if (line.startsWith("+")) return "bg-emerald-950/50 text-emerald-300";
-    if (line.startsWith("-")) return "bg-red-950/50 text-red-300";
-    if (line.startsWith("@@")) return "text-sky-400";
-    if (line.startsWith("diff ") || line.startsWith("index ")) return "text-app-muted";
-    return "text-app-text";
-  }
-
-  const diffLines = $derived(diff ? diff.replace(/\n$/, "").split("\n") : []);
   const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
   const dirName = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 </script>
@@ -113,46 +81,60 @@
     </button>
   </div>
 
-  {#if groups.length === 0}
+  {#if entries.length === 0}
     <div class="flex flex-1 items-center justify-center text-sm text-app-muted">Working tree clean</div>
   {:else}
-    <div class="max-h-[40%] shrink-0 overflow-y-auto border-b border-app-border py-1">
-      {#each groups as g (g.id)}
-        <div class="px-3 pt-1.5 pb-0.5 text-[11px] font-medium tracking-wide text-app-muted uppercase">
-          {g.title} ({g.items.length})
-        </div>
-        {#each g.items as e (e.key)}
-          <button
-            class="flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-app-hover {selectedKey === e.key
-              ? 'bg-app-accent/15'
-              : ''}"
-            title={e.file.path}
-            onclick={() => (selectedKey = e.key)}
-          >
-            <span class="w-3 shrink-0 text-center font-mono font-semibold {codeColor[e.code] ?? 'text-app-muted'}">
-              {e.code}
-            </span>
-            <span class="shrink-0 text-app-text">{baseName(e.file.path)}</span>
-            <span class="min-w-0 truncate text-app-muted">{dirName(e.file.path)}</span>
-          </button>
-        {/each}
+    <div class="min-h-0 flex-1 overflow-y-auto py-1">
+      {#each entries as e (e.path)}
+        <button
+          class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-app-hover {activeKey === `wip:${e.path}`
+            ? 'bg-app-accent/15'
+            : ''}"
+          title={e.path}
+          onclick={() => onOpenFile(e.path, e.untracked)}
+        >
+          <span class="w-3 shrink-0 text-center font-mono font-semibold {codeColor[e.code] ?? 'text-app-muted'}">
+            {e.code}
+          </span>
+          <span class="shrink-0 text-app-text">{baseName(e.path)}</span>
+          <span class="min-w-0 truncate text-app-muted">{dirName(e.path)}</span>
+        </button>
       {/each}
     </div>
+  {/if}
 
-    <div class="min-h-0 flex-1 overflow-auto bg-app-bg font-mono text-[11px] leading-5">
-      {#if diffError}
-        <div class="p-3 text-red-300">{diffError}</div>
-      {:else if loadingDiff && diffLines.length === 0}
-        <div class="p-3 text-app-muted">Loading diff...</div>
-      {:else if diffLines.length === 0}
-        <div class="p-3 text-app-muted">No textual changes to show</div>
-      {:else}
-        <div class="min-w-max">
-          {#each diffLines as line, i (i)}
-            <div class="px-3 whitespace-pre {lineClass(line)}">{line || " "}</div>
-          {/each}
-        </div>
+  {#if entries.length > 0}
+    <form
+      class="shrink-0 space-y-2 border-t border-app-border p-3"
+      onsubmit={(e) => {
+        e.preventDefault();
+        void commit();
+      }}
+    >
+      <input
+        class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+        placeholder="Commit message"
+        bind:value={summary}
+        onkeydown={onSummaryKey}
+        disabled={committing}
+      />
+      <textarea
+        class="h-16 w-full resize-none rounded border border-app-border bg-app-bg px-2 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+        placeholder="Description (optional)"
+        bind:value={description}
+        onkeydown={onSummaryKey}
+        disabled={committing}
+      ></textarea>
+      {#if commitError}
+        <div class="max-h-16 overflow-y-auto text-xs break-words text-red-300">{commitError}</div>
       {/if}
-    </div>
+      <button
+        type="submit"
+        class="w-full rounded bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
+        disabled={!summary.trim() || committing}
+      >
+        {committing ? "Committing..." : `Commit ${work?.total ?? 0} ${work?.total === 1 ? "file" : "files"}`}
+      </button>
+    </form>
   {/if}
 </aside>

@@ -12,14 +12,14 @@
     loading,
     error,
     onOpen,
+    selected,
     onSelectWip,
     onSelectCommit,
   }: { commits: Commit[]; work: WorkingStatus | null; branch: string; loading: boolean; error: string; onOpen: () => void;
+    selected: string;
     onSelectWip: () => void;
-    onSelectCommit: () => void;
+    onSelectCommit: (hash: string) => void;
   } = $props();
-
-  let selected = $state("");
 
   const WIP = "wip";
   const hasWork = $derived((work?.total ?? 0) > 0);
@@ -61,7 +61,6 @@
         <button
           class="flex h-12 w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === WIP ? 'bg-app-accent/15' : ''}"
           onclick={() => {
-            selected = WIP;
             onSelectWip();
           }}
         >
@@ -87,8 +86,7 @@
         <button
           class="flex h-12 w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === c.hash ? 'bg-app-accent/15' : ''}"
           onclick={() => {
-            selected = c.hash;
-            onSelectCommit();
+            onSelectCommit(c.hash);
           }}
         >
           <div class="w-44 @max-2xl:w-28 shrink-0 px-2">

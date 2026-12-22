@@ -3,6 +3,7 @@
 
 export type {
     Commit,
+    CommitFile,
     FileChange,
     WorkingStatus
 } from "./models.js";

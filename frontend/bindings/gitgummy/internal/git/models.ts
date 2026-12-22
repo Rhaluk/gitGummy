@@ -18,6 +18,19 @@ export interface Commit {
 }
 
 /**
+ * CommitFile is one file touched by a commit.
+ */
+export interface CommitFile {
+    "path": string;
+
+    /**
+     * Status is git's single-letter code: A, M, D, R, C or T.
+     */
+    "status": string;
+    "oldPath": string;
+}
+
+/**
  * FileChange is one changed file. Index and Worktree hold git's single-letter
  * status codes (M, A, D, R, ?) or a space when that side is unchanged.
  */

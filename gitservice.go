@@ -41,8 +41,23 @@ func (s *GitService) GetWorkingStatus(repoPath string) (git.WorkingStatus, error
 }
 
 // GetFileDiff returns the unified diff of one changed file in repoPath.
-func (s *GitService) GetFileDiff(repoPath, file string, staged, untracked bool) (string, error) {
-	return git.GetFileDiff(repoPath, file, staged, untracked)
+func (s *GitService) GetFileDiff(repoPath, file string, untracked bool) (string, error) {
+	return git.GetFileDiff(repoPath, file, untracked)
+}
+
+// GetCommitFiles lists the files changed by the commit hash in repoPath.
+func (s *GitService) GetCommitFiles(repoPath, hash string) ([]git.CommitFile, error) {
+	return git.GetCommitFiles(repoPath, hash)
+}
+
+// GetCommitFileDiff returns the diff of one file in the commit hash.
+func (s *GitService) GetCommitFileDiff(repoPath, hash, file string) (string, error) {
+	return git.GetCommitFileDiff(repoPath, hash, file)
+}
+
+// CommitAll stages all changes in repoPath and commits them.
+func (s *GitService) CommitAll(repoPath, summary, description string) (string, error) {
+	return git.CommitAll(repoPath, summary, description)
 }
 
 // ListRemotes returns the configured remote names for the repository at repoPath.

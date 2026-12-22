@@ -83,10 +83,9 @@ func parseStatus(out string) WorkingStatus {
 
 const maxDiffBytes = 256 * 1024
 
-// GetFileDiff returns the unified diff of one file. staged selects the index
-// against HEAD; otherwise the worktree against the index. Untracked files are
-// shown as fully added.
-func GetFileDiff(repoPath, file string, staged, untracked bool) (string, error) {
+// GetFileDiff returns the unified diff of one file against HEAD, covering
+// staged and unstaged edits together. Untracked files are shown as fully added.
+func GetFileDiff(repoPath, file string, untracked bool) (string, error) {
 	resolved, err := resolvePath(repoPath)
 	if err != nil {
 		return "", err
@@ -96,10 +95,11 @@ func GetFileDiff(repoPath, file string, staged, untracked bool) (string, error) 
 	switch {
 	case untracked:
 		args = append(args, "--no-index", "--", os.DevNull, file)
-	case staged:
-		args = append(args, "--cached", "--", file)
+	case hasHead(resolved):
+		args = append(args, "HEAD", "--", file)
 	default:
-		args = append(args, "--", file)
+		// No commits yet: everything staged is new.
+		args = append(args, "--cached", "--", file)
 	}
 
 	cmd := exec.Command("git", args...)
@@ -121,4 +121,8 @@ func GetFileDiff(repoPath, file string, staged, untracked bool) (string, error) 
 		out = out[:maxDiffBytes] + "\n... diff truncated ..."
 	}
 	return out, nil
+}
+
+func hasHead(dir string) bool {
+	return exec.Command("git", "-C", dir, "rev-parse", "--verify", "-q", "HEAD").Run() == nil
 }

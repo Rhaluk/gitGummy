@@ -30,6 +30,27 @@ export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * CommitAll stages all changes in repoPath and commits them.
+ */
+export function CommitAll(repoPath: string, summary: string, description: string): $CancellablePromise<string> {
+    return $Call.ByID(895399671, repoPath, summary, description);
+}
+
+/**
+ * GetCommitFileDiff returns the diff of one file in the commit hash.
+ */
+export function GetCommitFileDiff(repoPath: string, hash: string, file: string): $CancellablePromise<string> {
+    return $Call.ByID(2802220399, repoPath, hash, file);
+}
+
+/**
+ * GetCommitFiles lists the files changed by the commit hash in repoPath.
+ */
+export function GetCommitFiles(repoPath: string, hash: string): $CancellablePromise<git$0.CommitFile[] | null> {
+    return $Call.ByID(434630353, repoPath, hash);
+}
+
+/**
  * GetCommitHistory returns the commit history for the repository at or containing repoPath.
  * Pass limit <= 0 to fetch all reachable commits from HEAD.
  */
@@ -40,8 +61,8 @@ export function GetCommitHistory(repoPath: string, limit: number): $CancellableP
 /**
  * GetFileDiff returns the unified diff of one changed file in repoPath.
  */
-export function GetFileDiff(repoPath: string, file: string, staged: boolean, untracked: boolean): $CancellablePromise<string> {
-    return $Call.ByID(1333579366, repoPath, file, staged, untracked);
+export function GetFileDiff(repoPath: string, file: string, untracked: boolean): $CancellablePromise<string> {
+    return $Call.ByID(1333579366, repoPath, file, untracked);
 }
 
 /**

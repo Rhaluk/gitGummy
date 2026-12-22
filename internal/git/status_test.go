@@ -47,15 +47,15 @@ func TestGetWorkingStatus(t *testing.T) {
 		t.Fatalf("got %+v", st)
 	}
 
-	diff, err := GetFileDiff(dir, "a.txt", false, false)
+	diff, err := GetFileDiff(dir, "a.txt", false)
 	if err != nil || !strings.Contains(diff, "+2") {
 		t.Fatalf("worktree diff: %q, err %v", diff, err)
 	}
-	diff, err = GetFileDiff(dir, "c.txt", false, true)
+	diff, err = GetFileDiff(dir, "c.txt", true)
 	if err != nil || !strings.Contains(diff, "+new") {
 		t.Fatalf("untracked diff: %q, err %v", diff, err)
 	}
-	diff, err = GetFileDiff(dir, "d.txt", true, false)
+	diff, err = GetFileDiff(dir, "d.txt", false)
 	if err != nil || !strings.Contains(diff, "+++ b/d.txt") {
 		t.Fatalf("staged diff: %q, err %v", diff, err)
 	}

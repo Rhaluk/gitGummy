@@ -11,6 +11,10 @@
   import StatusBar from "./lib/layout/StatusBar.svelte";
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
+  import CommitPanel from "./lib/layout/CommitPanel.svelte";
+  import DiffTabView, { type DiffSource } from "./lib/layout/DiffTabView.svelte";
+  import IconX from "~icons/lucide/x";
+  import IconHistory from "~icons/lucide/history";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
   import Splash from "./lib/layout/Splash.svelte";
 
@@ -36,6 +40,28 @@
   let error = $state("");
   let terminalOpen = $state(false);
   let changesOpen = $state(false);
+  let selectedHash = $state("");
+  // File diffs open as tabs next to the History view.
+  type DiffTab = { key: string; title: string; source: DiffSource };
+  let diffTabs = $state<DiffTab[]>([]);
+  let activeView = $state("history"); // "history" or a DiffTab key
+  const activeDiff = $derived(diffTabs.find((t) => t.key === activeView));
+
+  function openDiff(source: DiffSource) {
+    const key = source.kind === "wip" ? `wip:${source.path}` : `commit:${source.hash}:${source.path}`;
+    if (!diffTabs.some((t) => t.key === key)) {
+      diffTabs = [...diffTabs, { key, title: source.path.slice(source.path.lastIndexOf("/") + 1), source }];
+    }
+    activeView = key;
+  }
+
+  function closeDiff(key: string) {
+    const idx = diffTabs.findIndex((t) => t.key === key);
+    diffTabs = diffTabs.filter((t) => t.key !== key);
+    if (activeView === key) activeView = diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ?? "history";
+  }
+
+  const selectedCommit = $derived(commits.find((c) => c.hash === selectedHash));
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
   const tabItems = $derived(
@@ -101,6 +127,8 @@
   }
 
   function resetView() {
+    diffTabs = [];
+    activeView = "history";
     commits = [];
     work = null;
     remotes = [];
@@ -170,6 +198,9 @@
 
   async function loadRepo(targetPath: string) {
     const seq = ++loadSeq;
+    selectedHash = "";
+    diffTabs = [];
+    activeView = "history";
     loading = true;
     syncNote = "";
     error = "";
@@ -194,6 +225,18 @@
     } finally {
       if (seq === loadSeq) loading = false;
     }
+  }
+
+  async function afterCommit() {
+    const path = repoPath;
+    commits = (await GitService.GetCommitHistory(path, 0)) ?? [];
+    await refreshWork();
+    // Uncommitted diffs are obsolete once committed.
+    diffTabs = diffTabs.filter((t) => t.source.kind !== "wip");
+    activeView = diffTabs.some((t) => t.key === activeView) ? activeView : "history";
+    // Show the commit that was just made.
+    changesOpen = false;
+    selectedHash = commits[0]?.hash ?? "";
   }
 
   // Re-read uncommitted changes, e.g. after returning from an editor or terminal.
@@ -308,6 +351,38 @@
   />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} />
+    <div class="flex min-w-0 flex-1 flex-col">
+      {#if diffTabs.length > 0}
+        <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
+          <button
+            class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
+              ? 'bg-app-panel text-app-text'
+              : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+            onclick={() => (activeView = "history")}
+          >
+            <IconHistory class="size-3.5" />History
+          </button>
+          {#each diffTabs as t (t.key)}
+            <div
+              class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === t.key
+                ? 'bg-app-panel text-app-text'
+                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+              title={t.source.path}
+            >
+              <button class="min-w-0 truncate" onclick={() => (activeView = t.key)}>{t.title}</button>
+              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={() => closeDiff(t.key)}>
+                <IconX class="size-3" />
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      {#if activeDiff && repoPath}
+        {#key activeDiff.key}
+          <DiffTabView {repoPath} source={activeDiff.source} {work} />
+        {/key}
+      {/if}
+      <div class="min-h-0 min-w-0 flex-1 {activeDiff ? 'hidden' : 'flex'}">
     <CommitList
       {commits}
       {work}
@@ -315,11 +390,37 @@
       {loading}
       {error}
       onOpen={openRepo}
-      onSelectWip={() => (changesOpen = true)}
-      onSelectCommit={() => (changesOpen = false)}
+      selected={changesOpen ? "wip" : selectedHash}
+      onSelectWip={() => {
+        selectedHash = "";
+        changesOpen = true;
+      }}
+      onSelectCommit={(hash) => {
+        changesOpen = false;
+        selectedHash = hash;
+      }}
     />
+      </div>
+    </div>
     {#if changesOpen && repoPath}
-      <ChangesPanel {repoPath} {work} onClose={() => (changesOpen = false)} />
+      <ChangesPanel
+        {repoPath}
+        {work}
+        onClose={() => (changesOpen = false)}
+        activeKey={activeView}
+        onOpenFile={(path, untracked) => openDiff({ kind: "wip", path, untracked })}
+        onCommitted={afterCommit}
+      />
+    {:else if selectedCommit && repoPath}
+      {#key selectedCommit.hash}
+        <CommitPanel
+          {repoPath}
+          commit={selectedCommit}
+          activeKey={activeView}
+          onOpenFile={(path) => openDiff({ kind: "commit", hash: selectedCommit.hash, path })}
+          onClose={() => (selectedHash = "")}
+        />
+      {/key}
     {/if}
   </div>
   {#if terminalOpen && repoPath}
