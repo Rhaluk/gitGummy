@@ -41,6 +41,28 @@ export interface FileChange {
 }
 
 /**
+ * RewordInfo tells the UI what editing a commit message would involve.
+ */
+export interface RewordInfo {
+    /**
+     * CanReword is false when Reason explains why the message cannot be edited.
+     */
+    "canReword": boolean;
+    "reason": string;
+
+    /**
+     * Descendants is how many later commits get a new hash.
+     */
+    "descendants": number;
+
+    /**
+     * Pushed is true when a remote-tracking branch already contains the commit,
+     * so publishing the change needs a force push.
+     */
+    "pushed": boolean;
+}
+
+/**
  * WorkingStatus summarizes uncommitted changes in a repository.
  */
 export interface WorkingStatus {

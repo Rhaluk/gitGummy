@@ -60,6 +60,16 @@ func (s *GitService) CommitAll(repoPath, summary, description string) (string, e
 	return git.CommitAll(repoPath, summary, description)
 }
 
+// GetRewordInfo reports whether the message of a commit can be edited and what that affects.
+func (s *GitService) GetRewordInfo(repoPath, hash string) (git.RewordInfo, error) {
+	return git.GetRewordInfo(repoPath, hash)
+}
+
+// RewordCommit changes the message of a commit on the current branch and returns its new hash.
+func (s *GitService) RewordCommit(repoPath, hash, message string) (string, error) {
+	return git.RewordCommit(repoPath, hash, message)
+}
+
 // ListRemotes returns the configured remote names for the repository at repoPath.
 func (s *GitService) ListRemotes(repoPath string) ([]string, error) {
 	return git.ListRemotes(repoPath)

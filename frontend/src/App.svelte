@@ -227,6 +227,16 @@
     }
   }
 
+  // Rewording changes the hash of the commit and of every later one.
+  async function afterReword(newHash: string) {
+    const path = repoPath;
+    commits = (await GitService.GetCommitHistory(path, 0)) ?? [];
+    diffTabs = diffTabs.filter((t) => t.source.kind !== "commit");
+    activeView = diffTabs.some((t) => t.key === activeView) ? activeView : "history";
+    selectedHash = newHash;
+    await refreshWork();
+  }
+
   async function afterCommit() {
     const path = repoPath;
     commits = (await GitService.GetCommitHistory(path, 0)) ?? [];
@@ -418,6 +428,7 @@
           commit={selectedCommit}
           activeKey={activeView}
           onOpenFile={(path) => openDiff({ kind: "commit", hash: selectedCommit.hash, path })}
+          onReworded={afterReword}
           onClose={() => (selectedHash = "")}
         />
       {/key}

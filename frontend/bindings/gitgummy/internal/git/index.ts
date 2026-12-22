@@ -5,5 +5,6 @@ export type {
     Commit,
     CommitFile,
     FileChange,
+    RewordInfo,
     WorkingStatus
 } from "./models.js";

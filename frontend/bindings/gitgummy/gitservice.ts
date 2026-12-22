@@ -80,6 +80,13 @@ export function GetRecentRepos(): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * GetRewordInfo reports whether the message of a commit can be edited and what that affects.
+ */
+export function GetRewordInfo(repoPath: string, hash: string): $CancellablePromise<git$0.RewordInfo> {
+    return $Call.ByID(2628800898, repoPath, hash);
+}
+
+/**
  * GetSession returns the saved tab layout from the previous run.
  */
 export function GetSession(): $CancellablePromise<session$0.State> {
@@ -112,6 +119,13 @@ export function PullRepo(repoPath: string, remote: string): $CancellablePromise<
  */
 export function PushRepo(repoPath: string, remote: string): $CancellablePromise<string> {
     return $Call.ByID(2036249941, repoPath, remote);
+}
+
+/**
+ * RewordCommit changes the message of a commit on the current branch and returns its new hash.
+ */
+export function RewordCommit(repoPath: string, hash: string, message: string): $CancellablePromise<string> {
+    return $Call.ByID(430096429, repoPath, hash, message);
 }
 
 /**
