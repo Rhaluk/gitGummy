@@ -22,6 +22,11 @@ export interface FileChange {
     "path": string;
     "index": string;
     "worktree": string;
+
+    /**
+     * OrigPath is the old path of a renamed or copied file, else "".
+     */
+    "origPath": string;
 }
 
 /**

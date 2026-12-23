@@ -6,6 +6,8 @@
   import IconX from "~icons/lucide/x";
   import IconCheck from "~icons/lucide/check";
   import IconChevronDown from "~icons/lucide/chevron-down";
+  import IconPlus from "~icons/lucide/plus";
+  import IconMinus from "~icons/lucide/minus";
 
   let {
     repoPath,
@@ -13,13 +15,17 @@
     onClose,
     activeKey,
     onOpenFile,
+    onStatusChanged,
     onCommitted,
   }: {
     repoPath: string;
     work: WorkingStatus | null;
     onClose: () => void;
     activeKey: string;
-    onOpenFile: (path: string, untracked: boolean) => void;
+    /** area: "staged", "unstaged" or "untracked". */
+    onOpenFile: (path: string, area: string) => void;
+    /** Re-read the working tree status after staging or unstaging. */
+    onStatusChanged: () => Promise<void>;
     /** Called after a successful commit; with push set, the caller pushes next. */
     onCommitted: (push: boolean) => void | Promise<void>;
   } = $props();
@@ -27,9 +33,9 @@
   type Mode = "commit" | "push" | "amend";
   const MODE_KEY = "gitgummy.commitMode";
   const modes: { id: Mode; label: string; hint: string }[] = [
-    { id: "commit", label: "Commit", hint: "Commit all changes" },
-    { id: "push", label: "Commit & Push", hint: "Commit all changes, then push" },
-    { id: "amend", label: "Amend", hint: "Add the changes to the last commit and replace its message" },
+    { id: "commit", label: "Commit", hint: "Commit the staged changes (all changes if none are staged)" },
+    { id: "push", label: "Commit & Push", hint: "Commit, then push" },
+    { id: "amend", label: "Amend", hint: "Add the staged changes to the last commit and replace its message" },
   ];
   const savedMode = localStorage.getItem(MODE_KEY);
   let mode = $state<Mode>(savedMode === "push" || savedMode === "amend" ? savedMode : "commit");
@@ -79,11 +85,6 @@
     if (mode === "amend") untrack(() => void prefillFromHead());
   });
 
-  const fileCount = $derived(work?.total ?? 0);
-  const files = $derived(`${fileCount} ${fileCount === 1 ? "file" : "files"}`);
-  const actionLabel = $derived(
-    mode === "amend" ? "Amend last commit" : mode === "push" ? `Commit & Push ${files}` : `Commit ${files}`,
-  );
   const busyLabel = $derived(mode === "amend" ? "Amending..." : "Committing...");
 
   let summary = $state("");
@@ -96,7 +97,7 @@
     committing = true;
     commitError = "";
     try {
-      await GitService.CommitAll(repoPath, summary, description, mode === "amend");
+      await GitService.Commit(repoPath, summary, description, mode === "amend", stageAllFirst);
       summary = "";
       description = "";
       prefilled = null;
@@ -115,17 +116,61 @@
     }
   }
 
-  type Entry = { path: string; code: string; untracked: boolean };
-
-  // One row per file; staged and unstaged edits of a file are merged.
-  const entries = $derived(
-    (work?.files ?? []).map((f): Entry => {
-      if (f.index === "?" && f.worktree === "?") return { path: f.path, code: "U", untracked: true };
-      const code = f.index === "A" ? "A" : f.worktree !== " " ? f.worktree : f.index;
-      return { path: f.path, code, untracked: false };
-    }),
+  // A file can be in both lists: part of its changes staged, part not.
+  type Entry = { path: string; origPath: string; code: string; area: "staged" | "unstaged" | "untracked" };
+  const stagedList = $derived(
+    (work?.files ?? [])
+      .filter((f) => f.index !== " " && f.index !== "?")
+      .map((f): Entry => ({ path: f.path, origPath: f.origPath, code: f.index, area: "staged" })),
   );
+  const unstagedList = $derived(
+    (work?.files ?? [])
+      .filter((f) => f.worktree !== " ")
+      .map(
+        (f): Entry =>
+          f.worktree === "?"
+            ? { path: f.path, origPath: "", code: "U", area: "untracked" }
+            : { path: f.path, origPath: "", code: f.worktree, area: "unstaged" },
+      ),
+  );
+  const hasChanges = $derived((work?.files ?? []).length > 0);
 
+  let staging = $state(false);
+  let stageError = $state("");
+
+  async function runStage(op: () => Promise<void>) {
+    if (staging) return;
+    staging = true;
+    stageError = "";
+    try {
+      await op();
+      await onStatusChanged();
+    } catch (err) {
+      stageError = err instanceof Error ? err.message : String(err);
+    } finally {
+      staging = false;
+    }
+  }
+
+  const stage = (e: Entry) => runStage(() => GitService.StageFiles(repoPath, [e.path]));
+  // A staged rename is undone only with both its paths.
+  const unstage = (e: Entry) =>
+    runStage(() => GitService.UnstageFiles(repoPath, e.origPath ? [e.path, e.origPath] : [e.path]));
+  const stageAll = () => runStage(() => GitService.StageAll(repoPath));
+  const unstageAll = () => runStage(() => GitService.UnstageAll(repoPath));
+
+  // Commits take what is staged. With nothing staged, the button stages
+  // everything first, so a one-click commit still works.
+  const stageAllFirst = $derived(stagedList.length === 0);
+  const count = $derived(stageAllFirst ? (work?.total ?? 0) : stagedList.length);
+  const files = $derived(`${count} ${count === 1 ? "file" : "files"}`);
+  const actionLabel = $derived(
+    mode === "amend"
+      ? stageAllFirst
+        ? "Stage all & amend"
+        : `Amend with ${files}`
+      : `${stageAllFirst ? "Stage all & " : ""}${mode === "push" ? "Commit & Push" : stageAllFirst ? "commit" : "Commit"} ${files}`,
+  );
   const codeColor: Record<string, string> = {
     M: "text-amber-400",
     A: "text-emerald-400",
@@ -158,29 +203,65 @@
     </button>
   </div>
 
-  {#if entries.length === 0}
+  {#snippet fileRow(e: Entry)}
+    {@const key = `wip:${e.area}:${e.path}`}
+    <div class="group flex items-center pr-1.5 hover:bg-app-hover {activeKey === key ? 'bg-app-accent/15' : ''}">
+      <button
+        class="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-left text-xs"
+        title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
+        onclick={() => onOpenFile(e.path, e.area)}
+        ondblclick={() => (e.area === "staged" ? unstage(e) : stage(e))}
+      >
+        <span class="w-3 shrink-0 text-center font-mono font-semibold {codeColor[e.code] ?? 'text-app-muted'}">
+          {e.code}
+        </span>
+        <span class="shrink-0 text-app-text">{baseName(e.path)}</span>
+        <span class="min-w-0 truncate text-app-muted">{dirName(e.path)}</span>
+      </button>
+      <button
+        class="shrink-0 rounded p-0.5 text-app-muted opacity-0 group-hover:opacity-100 hover:bg-app-border hover:text-app-text focus:opacity-100 disabled:opacity-30"
+        title={e.area === "staged" ? "Unstage" : "Stage"}
+        disabled={staging || committing}
+        onclick={() => (e.area === "staged" ? unstage(e) : stage(e))}
+      >
+        {#if e.area === "staged"}<IconMinus class="size-3.5" />{:else}<IconPlus class="size-3.5" />{/if}
+      </button>
+    </div>
+  {/snippet}
+
+  {#snippet group(title: string, list: Entry[], actionLabel: string, action: () => void)}
+    <div class="flex items-center justify-between px-3 pt-2 pb-1">
+      <span class="text-[11px] font-medium tracking-wide text-app-muted uppercase">{title} ({list.length})</span>
+      {#if list.length > 0}
+        <button
+          class="rounded px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+          disabled={staging || committing}
+          onclick={action}
+        >
+          {actionLabel}
+        </button>
+      {/if}
+    </div>
+    {#each list as e (e.area + e.path)}
+      {@render fileRow(e)}
+    {:else}
+      <div class="px-3 pb-1 text-[11px] text-app-muted/70">Nothing here</div>
+    {/each}
+  {/snippet}
+
+  {#if !hasChanges}
     <div class="flex flex-1 items-center justify-center text-sm text-app-muted">Working tree clean</div>
   {:else}
-    <div class="min-h-0 flex-1 overflow-y-auto py-1">
-      {#each entries as e (e.path)}
-        <button
-          class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-app-hover {activeKey === `wip:${e.path}`
-            ? 'bg-app-accent/15'
-            : ''}"
-          title={e.path}
-          onclick={() => onOpenFile(e.path, e.untracked)}
-        >
-          <span class="w-3 shrink-0 text-center font-mono font-semibold {codeColor[e.code] ?? 'text-app-muted'}">
-            {e.code}
-          </span>
-          <span class="shrink-0 text-app-text">{baseName(e.path)}</span>
-          <span class="min-w-0 truncate text-app-muted">{dirName(e.path)}</span>
-        </button>
-      {/each}
+    <div class="min-h-0 flex-1 overflow-y-auto pb-1">
+      {@render group("Unstaged", unstagedList, "Stage all", stageAll)}
+      {@render group("Staged", stagedList, "Unstage all", unstageAll)}
+      {#if stageError}
+        <div class="px-3 py-1 text-xs break-words text-red-300">{stageError}</div>
+      {/if}
     </div>
   {/if}
 
-  {#if entries.length > 0}
+  {#if hasChanges}
     <form
       class="shrink-0 space-y-2 border-t border-app-border p-3"
       onsubmit={(e) => {

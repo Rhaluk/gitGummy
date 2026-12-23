@@ -29,17 +29,17 @@ func TestCommitAllAndFiles(t *testing.T) {
 	run("config", "user.name", "Test")
 	run("config", "user.email", "test@example.com")
 
-	if _, err := CommitAll(dir, "  ", "", false); err == nil {
+	if _, err := Commit(dir, "  ", "", false, true); err == nil {
 		t.Fatal("empty summary must fail")
 	}
 
 	write("a.txt", "1\n")
-	if _, err := CommitAll(dir, "first", "", false); err != nil {
+	if _, err := Commit(dir, "first", "", false, true); err != nil {
 		t.Fatalf("first commit: %v", err)
 	}
 	write("a.txt", "2\n")
 	write("new file.txt", "x\n")
-	if _, err := CommitAll(dir, "second", "details here", false); err != nil {
+	if _, err := Commit(dir, "second", "details here", false, true); err != nil {
 		t.Fatalf("second commit: %v", err)
 	}
 	if body := run("log", "-1", "--format=%B"); !strings.Contains(body, "details here") {
@@ -84,17 +84,17 @@ func TestCommitAllAmend(t *testing.T) {
 		}
 	}
 	write("a.txt", "1\n")
-	if _, err := CommitAll(dir, "first", "", false); err != nil {
+	if _, err := Commit(dir, "first", "", false, true); err != nil {
 		t.Fatal(err)
 	}
 	write("a.txt", "2\n")
-	if _, err := CommitAll(dir, "second", "", false); err != nil {
+	if _, err := Commit(dir, "second", "", false, true); err != nil {
 		t.Fatal(err)
 	}
 	parent := run("rev-parse", "HEAD~1")
 
 	write("b.txt", "new\n")
-	if _, err := CommitAll(dir, "second, amended", "with body", true); err != nil {
+	if _, err := Commit(dir, "second, amended", "with body", true, true); err != nil {
 		t.Fatal(err)
 	}
 	if n := run("rev-list", "--count", "HEAD"); n != "2" {

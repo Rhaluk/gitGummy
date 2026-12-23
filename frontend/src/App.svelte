@@ -762,7 +762,8 @@
         {work}
         onClose={() => (changesOpen = false)}
         activeKey={activeView}
-        onOpenFile={(path, untracked) => openDiff({ kind: "wip", path, untracked })}
+        onOpenFile={(path, area) => openDiff({ kind: "wip", path, area: area as "staged" | "unstaged" | "untracked" })}
+        onStatusChanged={refreshWork}
         onCommitted={afterCommit}
       />
     {:else if selectedCommit && repoPath}

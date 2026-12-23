@@ -1,12 +1,12 @@
 <script lang="ts" module>
   export type DiffSource =
-    | { kind: "wip"; path: string; untracked: boolean }
+    | { kind: "wip"; path: string; area: "staged" | "unstaged" | "untracked" }
     | { kind: "commit"; path: string; hash: string }
     | { kind: "stash"; path: string; hash: string; untracked: boolean };
 
   /** Identity of a diff tab: opening the same source again focuses its tab. */
   export function diffKey(s: DiffSource): string {
-    if (s.kind === "wip") return `wip:${s.path}`;
+    if (s.kind === "wip") return `wip:${s.area}:${s.path}`;
     if (s.kind === "commit") return `commit:${s.hash}:${s.path}`;
     return `stash:${s.hash}:${s.untracked ? "u" : "t"}:${s.path}`;
   }
@@ -33,7 +33,7 @@
     loading = true;
     const req =
       src.kind === "wip"
-        ? GitService.GetFileDiff(path, src.path, src.untracked)
+        ? GitService.GetFileDiff(path, src.path, src.area)
         : src.kind === "stash"
           ? GitService.GetStashFileDiff(path, src.hash, src.path, src.untracked)
           : GitService.GetCommitFileDiff(path, src.hash, src.path);
@@ -59,7 +59,7 @@
     <span class="truncate font-mono text-app-text" title={source.path}>{source.path}</span>
     <span class="shrink-0 text-app-muted">
       {source.kind === "wip"
-        ? "uncommitted changes"
+        ? { staged: "staged changes", unstaged: "unstaged changes", untracked: "new file, untracked" }[source.area]
         : source.kind === "stash"
           ? `stash ${source.hash.slice(0, 7)}`
           : `commit ${source.hash.slice(0, 7)}`}

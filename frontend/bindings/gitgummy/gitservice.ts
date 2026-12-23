@@ -37,11 +37,11 @@ export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
 }
 
 /**
- * CommitAll stages all changes in repoPath and commits them, or amends the
- * last commit with them when amend is set.
+ * Commit commits the staged changes (all changes first, with stageAll), or
+ * amends the last commit with them when amend is set.
  */
-export function CommitAll(repoPath: string, summary: string, description: string, amend: boolean): $CancellablePromise<string> {
-    return $Call.ByID(895399671, repoPath, summary, description, amend);
+export function Commit(repoPath: string, summary: string, description: string, amend: boolean, stageAll: boolean): $CancellablePromise<string> {
+    return $Call.ByID(471482348, repoPath, summary, description, amend, stageAll);
 }
 
 /**
@@ -110,9 +110,10 @@ export function GetCommitMessage(repoPath: string, hash: string): $CancellablePr
 
 /**
  * GetFileDiff returns the unified diff of one changed file in repoPath.
+ * area is "staged", "unstaged" or "untracked".
  */
-export function GetFileDiff(repoPath: string, file: string, untracked: boolean): $CancellablePromise<string> {
-    return $Call.ByID(1333579366, repoPath, file, untracked);
+export function GetFileDiff(repoPath: string, file: string, area: string): $CancellablePromise<string> {
+    return $Call.ByID(1333579366, repoPath, file, area);
 }
 
 /**
@@ -254,6 +255,20 @@ export function SetRecentMenu(menu: application$0.Menu | null): $CancellableProm
 }
 
 /**
+ * StageAll stages every change, untracked files included.
+ */
+export function StageAll(repoPath: string): $CancellablePromise<void> {
+    return $Call.ByID(4059387404, repoPath);
+}
+
+/**
+ * StageFiles stages the given paths.
+ */
+export function StageFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3980930040, repoPath, paths);
+}
+
+/**
  * Stash stashes all uncommitted changes, untracked files included.
  */
 export function Stash(repoPath: string, message: string): $CancellablePromise<string> {
@@ -287,4 +302,18 @@ export function StashPop(repoPath: string, hash: string): $CancellablePromise<st
  */
 export function SwitchBranch(repoPath: string, name: string, remote: boolean): $CancellablePromise<void> {
     return $Call.ByID(3683556681, repoPath, name, remote);
+}
+
+/**
+ * UnstageAll empties the staging area.
+ */
+export function UnstageAll(repoPath: string): $CancellablePromise<void> {
+    return $Call.ByID(3162218591, repoPath);
+}
+
+/**
+ * UnstageFiles unstages the given paths, keeping the working tree changes.
+ */
+export function UnstageFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3894239475, repoPath, paths);
 }

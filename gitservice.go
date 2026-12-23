@@ -51,8 +51,9 @@ func (s *GitService) GetWorkingStatus(repoPath string) (git.WorkingStatus, error
 }
 
 // GetFileDiff returns the unified diff of one changed file in repoPath.
-func (s *GitService) GetFileDiff(repoPath, file string, untracked bool) (string, error) {
-	return git.GetFileDiff(repoPath, file, untracked)
+// area is "staged", "unstaged" or "untracked".
+func (s *GitService) GetFileDiff(repoPath, file, area string) (string, error) {
+	return git.GetFileDiff(repoPath, file, area)
 }
 
 // GetCommitFiles lists the files changed by the commit hash in repoPath.
@@ -65,10 +66,30 @@ func (s *GitService) GetCommitFileDiff(repoPath, hash, file string) (string, err
 	return git.GetCommitFileDiff(repoPath, hash, file)
 }
 
-// CommitAll stages all changes in repoPath and commits them, or amends the
-// last commit with them when amend is set.
-func (s *GitService) CommitAll(repoPath, summary, description string, amend bool) (string, error) {
-	return git.CommitAll(repoPath, summary, description, amend)
+// Commit commits the staged changes (all changes first, with stageAll), or
+// amends the last commit with them when amend is set.
+func (s *GitService) Commit(repoPath, summary, description string, amend, stageAll bool) (string, error) {
+	return git.Commit(repoPath, summary, description, amend, stageAll)
+}
+
+// StageFiles stages the given paths.
+func (s *GitService) StageFiles(repoPath string, paths []string) error {
+	return git.StageFiles(repoPath, paths)
+}
+
+// UnstageFiles unstages the given paths, keeping the working tree changes.
+func (s *GitService) UnstageFiles(repoPath string, paths []string) error {
+	return git.UnstageFiles(repoPath, paths)
+}
+
+// StageAll stages every change, untracked files included.
+func (s *GitService) StageAll(repoPath string) error {
+	return git.StageAll(repoPath)
+}
+
+// UnstageAll empties the staging area.
+func (s *GitService) UnstageAll(repoPath string) error {
+	return git.UnstageAll(repoPath)
 }
 
 // GetRewordInfo reports whether the message of a commit can be edited and what that affects.
