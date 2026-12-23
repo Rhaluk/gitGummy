@@ -65,9 +65,10 @@ func (s *GitService) GetCommitFileDiff(repoPath, hash, file string) (string, err
 	return git.GetCommitFileDiff(repoPath, hash, file)
 }
 
-// CommitAll stages all changes in repoPath and commits them.
-func (s *GitService) CommitAll(repoPath, summary, description string) (string, error) {
-	return git.CommitAll(repoPath, summary, description)
+// CommitAll stages all changes in repoPath and commits them, or amends the
+// last commit with them when amend is set.
+func (s *GitService) CommitAll(repoPath, summary, description string, amend bool) (string, error) {
+	return git.CommitAll(repoPath, summary, description, amend)
 }
 
 // GetRewordInfo reports whether the message of a commit can be edited and what that affects.
@@ -78,6 +79,46 @@ func (s *GitService) GetRewordInfo(repoPath, hash string) (git.RewordInfo, error
 // RewordCommit changes the message of a commit on the current branch and returns its new hash.
 func (s *GitService) RewordCommit(repoPath, hash, message string) (string, error) {
 	return git.RewordCommit(repoPath, hash, message)
+}
+
+// CreateBranch creates a branch at start ("" for HEAD), optionally switching to it.
+func (s *GitService) CreateBranch(repoPath, name, start string, checkout bool) error {
+	return git.CreateBranch(repoPath, name, start, checkout)
+}
+
+// Stash stashes all uncommitted changes, untracked files included.
+func (s *GitService) Stash(repoPath, message string) (string, error) {
+	return git.Stash(repoPath, message)
+}
+
+// StashPop applies and drops the stash with this hash ("" for the latest).
+func (s *GitService) StashPop(repoPath, hash string) (string, error) {
+	return git.StashPop(repoPath, hash)
+}
+
+// StashApply applies the stash with this hash and keeps it.
+func (s *GitService) StashApply(repoPath, hash string) (string, error) {
+	return git.StashApply(repoPath, hash)
+}
+
+// StashDrop deletes the stash with this hash.
+func (s *GitService) StashDrop(repoPath, hash string) (string, error) {
+	return git.StashDrop(repoPath, hash)
+}
+
+// ListStashes returns all stashes, newest first.
+func (s *GitService) ListStashes(repoPath string) ([]git.StashEntry, error) {
+	return git.ListStashes(repoPath)
+}
+
+// GetStashFiles lists the files a stash changes; untracked ones have status "?".
+func (s *GitService) GetStashFiles(repoPath, hash string) ([]git.CommitFile, error) {
+	return git.GetStashFiles(repoPath, hash)
+}
+
+// GetStashFileDiff returns the diff of one file in a stash.
+func (s *GitService) GetStashFileDiff(repoPath, hash, file string, untracked bool) (string, error) {
+	return git.GetStashFileDiff(repoPath, hash, file, untracked)
 }
 
 // ListRemotes returns the configured remote names for the repository at repoPath.

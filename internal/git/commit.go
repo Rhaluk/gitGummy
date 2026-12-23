@@ -79,8 +79,9 @@ func GetCommitFileDiff(repoPath, hash, file string) (string, error) {
 }
 
 // CommitAll stages every change (including untracked files) and commits it.
-// description, if not empty, becomes the commit body.
-func CommitAll(repoPath, summary, description string) (string, error) {
+// description, if not empty, becomes the commit body. With amend, the changes
+// and the new message replace the last commit instead (its author is kept).
+func CommitAll(repoPath, summary, description string, amend bool) (string, error) {
 	summary = strings.TrimSpace(summary)
 	description = strings.TrimSpace(description)
 	if summary == "" {
@@ -95,6 +96,9 @@ func CommitAll(repoPath, summary, description string) (string, error) {
 		return "", err
 	}
 	args := []string{"commit", "-m", summary}
+	if amend {
+		args = append(args, "--amend")
+	}
 	if description != "" {
 		args = append(args, "-m", description)
 	}

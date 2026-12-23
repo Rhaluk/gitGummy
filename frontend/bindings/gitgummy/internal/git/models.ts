@@ -54,6 +54,11 @@ export interface RefsInfo {
      * Branch is the checked-out branch, or "" when HEAD is detached.
      */
     "branch": string;
+
+    /**
+     * Stash is the latest stash commit, or "" when there are no stashes.
+     */
+    "stash": string;
     "refs": Ref[] | null;
 }
 
@@ -77,6 +82,24 @@ export interface RewordInfo {
      * so publishing the change needs a force push.
      */
     "pushed": boolean;
+}
+
+/**
+ * StashEntry is one saved stash.
+ */
+export interface StashEntry {
+    /**
+     * Ref is the current reflog name, e.g. "stash@{0}"; it shifts as stashes
+     * are added or removed, so actions take Hash instead.
+     */
+    "ref": string;
+    "hash": string;
+    "message": string;
+
+    /**
+     * Time is when the stash was made, unix seconds.
+     */
+    "time": number;
 }
 
 /**

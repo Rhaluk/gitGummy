@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
+  import { composeMessage, parseMessage } from "../message";
   import IconX from "~icons/lucide/x";
+  import IconCheck from "~icons/lucide/check";
+  import IconChevronDown from "~icons/lucide/chevron-down";
 
   let {
     repoPath,
@@ -16,8 +20,71 @@
     onClose: () => void;
     activeKey: string;
     onOpenFile: (path: string, untracked: boolean) => void;
-    onCommitted: () => void | Promise<void>;
+    /** Called after a successful commit; with push set, the caller pushes next. */
+    onCommitted: (push: boolean) => void | Promise<void>;
   } = $props();
+
+  type Mode = "commit" | "push" | "amend";
+  const MODE_KEY = "gitgummy.commitMode";
+  const modes: { id: Mode; label: string; hint: string }[] = [
+    { id: "commit", label: "Commit", hint: "Commit all changes" },
+    { id: "push", label: "Commit & Push", hint: "Commit all changes, then push" },
+    { id: "amend", label: "Amend", hint: "Add the changes to the last commit and replace its message" },
+  ];
+  const savedMode = localStorage.getItem(MODE_KEY);
+  let mode = $state<Mode>(savedMode === "push" || savedMode === "amend" ? savedMode : "commit");
+  let modeMenuOpen = $state(false);
+  let modeGroupEl: HTMLDivElement | undefined = $state();
+
+  // Amending starts from the last commit's message; remember what was filled
+  // in so switching back only clears it when the user did not edit it.
+  let prefilled: { summary: string; description: string } | null = null;
+  let headPushed = $state(false);
+
+  function selectMode(next: Mode) {
+    modeMenuOpen = false;
+    if (next === mode) return;
+    mode = next;
+    localStorage.setItem(MODE_KEY, next);
+    if (next !== "amend" && prefilled && summary === prefilled.summary && description === prefilled.description) {
+      summary = "";
+      description = "";
+      prefilled = null;
+    }
+  }
+
+  async function prefillFromHead() {
+    headPushed = false;
+    const path = repoPath;
+    GitService.GetRewordInfo(path, "HEAD")
+      .then((info) => {
+        if (path === repoPath) headPushed = info.pushed;
+      })
+      .catch(() => {});
+    if (summary.trim() || description.trim()) return;
+    try {
+      const parsed = parseMessage(await GitService.GetCommitMessage(path, "HEAD"));
+      if (path !== repoPath || mode !== "amend" || summary.trim() || description.trim()) return;
+      summary = parsed.subject;
+      description = composeMessage({ subject: "", body: parsed.body, trailers: parsed.trailers });
+      prefilled = { summary, description };
+    } catch {
+      // No commits yet: nothing to amend; git reports it on submit.
+    }
+  }
+
+  // Prefill when amend is chosen, or right away if it was the saved choice.
+  // Only `mode` is a dependency; typing must not refetch.
+  $effect(() => {
+    if (mode === "amend") untrack(() => void prefillFromHead());
+  });
+
+  const fileCount = $derived(work?.total ?? 0);
+  const files = $derived(`${fileCount} ${fileCount === 1 ? "file" : "files"}`);
+  const actionLabel = $derived(
+    mode === "amend" ? "Amend last commit" : mode === "push" ? `Commit & Push ${files}` : `Commit ${files}`,
+  );
+  const busyLabel = $derived(mode === "amend" ? "Amending..." : "Committing...");
 
   let summary = $state("");
   let description = $state("");
@@ -29,10 +96,11 @@
     committing = true;
     commitError = "";
     try {
-      await GitService.CommitAll(repoPath, summary, description);
+      await GitService.CommitAll(repoPath, summary, description, mode === "amend");
       summary = "";
       description = "";
-      await onCommitted();
+      prefilled = null;
+      await onCommitted(mode === "push");
     } catch (err) {
       commitError = err instanceof Error ? err.message : String(err);
     } finally {
@@ -70,6 +138,15 @@
   const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
   const dirName = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 </script>
+
+<svelte:window
+  onpointerdown={(e) => {
+    if (modeMenuOpen && modeGroupEl && !modeGroupEl.contains(e.target as Node)) modeMenuOpen = false;
+  }}
+  onkeydown={(e) => {
+    if (modeMenuOpen && e.key === "Escape") modeMenuOpen = false;
+  }}
+/>
 
 <aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
@@ -128,13 +205,56 @@
       {#if commitError}
         <div class="max-h-16 overflow-y-auto text-xs break-words text-red-300">{commitError}</div>
       {/if}
-      <button
-        type="submit"
-        class="w-full rounded bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
-        disabled={!summary.trim() || committing}
-      >
-        {committing ? "Committing..." : `Commit ${work?.total ?? 0} ${work?.total === 1 ? "file" : "files"}`}
-      </button>
+      {#if mode === "amend" && headPushed}
+        <div class="text-xs text-amber-400">
+          The last commit is already on a remote: pushing the amended commit needs a force push.
+        </div>
+      {/if}
+      <div class="relative flex" bind:this={modeGroupEl}>
+        <button
+          type="submit"
+          class="flex-1 rounded-l bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
+          disabled={!summary.trim() || committing}
+          title={modes.find((m) => m.id === mode)?.hint}
+        >
+          {committing ? busyLabel : actionLabel}
+        </button>
+        <button
+          type="button"
+          class="rounded-r border-l border-white/25 bg-app-accent px-2 text-white hover:brightness-110 disabled:opacity-50"
+          disabled={committing}
+          title="Choose commit action"
+          aria-haspopup="menu"
+          aria-expanded={modeMenuOpen}
+          onclick={() => (modeMenuOpen = !modeMenuOpen)}
+        >
+          <IconChevronDown class="size-4" />
+        </button>
+        {#if modeMenuOpen}
+          <div
+            class="absolute right-0 bottom-full z-50 mb-1 w-64 rounded border border-app-border bg-app-panel py-1 shadow-xl"
+            role="menu"
+          >
+            {#each modes as m (m.id)}
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={mode === m.id}
+                class="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-app-hover"
+                onclick={() => selectMode(m.id)}
+              >
+                <span class="mt-0.5 size-3.5 shrink-0 text-app-accent">
+                  {#if mode === m.id}<IconCheck class="size-3.5" />{/if}
+                </span>
+                <span class="flex flex-col">
+                  <span class="text-sm text-app-text">{m.label}</span>
+                  <span class="text-[11px] text-app-muted">{m.hint}</span>
+                </span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </form>
   {/if}
 </aside>

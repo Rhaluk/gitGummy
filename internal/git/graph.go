@@ -54,7 +54,9 @@ type RefsInfo struct {
 	Head string `json:"head"`
 	// Branch is the checked-out branch, or "" when HEAD is detached.
 	Branch string `json:"branch"`
-	Refs   []Ref  `json:"refs"`
+	// Stash is the latest stash commit, or "" when there are no stashes.
+	Stash string `json:"stash"`
+	Refs  []Ref  `json:"refs"`
 }
 
 // GetRefs lists HEAD, local and remote branches and tags. It normally costs
@@ -69,7 +71,7 @@ func GetRefs(repoPath string) (RefsInfo, error) {
 
 	out, err := runGitRaw(dir, "for-each-ref",
 		"--format=%(HEAD)%09%(objectname)%09%(*objectname)%09%(refname)",
-		"refs/heads", "refs/remotes", "refs/tags")
+		"refs/heads", "refs/remotes", "refs/tags", "refs/stash")
 	if err != nil {
 		return info, repoErr(dir, err)
 	}
@@ -96,6 +98,9 @@ func GetRefs(repoPath string) (RefsInfo, error) {
 				continue // origin/HEAD only repeats the default branch
 			}
 			ref = Ref{Name: strings.TrimPrefix(name, "refs/remotes/"), Kind: "remote"}
+		case name == "refs/stash":
+			info.Stash = hash
+			continue
 		case strings.HasPrefix(name, "refs/tags/"):
 			ref = Ref{Name: strings.TrimPrefix(name, "refs/tags/"), Kind: "tag"}
 		default:

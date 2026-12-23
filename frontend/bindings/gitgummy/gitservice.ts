@@ -30,10 +30,18 @@ export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
 }
 
 /**
- * CommitAll stages all changes in repoPath and commits them.
+ * CommitAll stages all changes in repoPath and commits them, or amends the
+ * last commit with them when amend is set.
  */
-export function CommitAll(repoPath: string, summary: string, description: string): $CancellablePromise<string> {
-    return $Call.ByID(895399671, repoPath, summary, description);
+export function CommitAll(repoPath: string, summary: string, description: string, amend: boolean): $CancellablePromise<string> {
+    return $Call.ByID(895399671, repoPath, summary, description, amend);
+}
+
+/**
+ * CreateBranch creates a branch at start ("" for HEAD), optionally switching to it.
+ */
+export function CreateBranch(repoPath: string, name: string, start: string, checkout: boolean): $CancellablePromise<void> {
+    return $Call.ByID(301706189, repoPath, name, start, checkout);
 }
 
 /**
@@ -108,6 +116,20 @@ export function GetSession(): $CancellablePromise<session$0.State> {
 }
 
 /**
+ * GetStashFileDiff returns the diff of one file in a stash.
+ */
+export function GetStashFileDiff(repoPath: string, hash: string, file: string, untracked: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3902057637, repoPath, hash, file, untracked);
+}
+
+/**
+ * GetStashFiles lists the files a stash changes; untracked ones have status "?".
+ */
+export function GetStashFiles(repoPath: string, hash: string): $CancellablePromise<git$0.CommitFile[] | null> {
+    return $Call.ByID(3869766735, repoPath, hash);
+}
+
+/**
  * GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
  */
 export function GetWorkingStatus(repoPath: string): $CancellablePromise<git$0.WorkingStatus> {
@@ -119,6 +141,13 @@ export function GetWorkingStatus(repoPath: string): $CancellablePromise<git$0.Wo
  */
 export function ListRemotes(repoPath: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(2290322204, repoPath);
+}
+
+/**
+ * ListStashes returns all stashes, newest first.
+ */
+export function ListStashes(repoPath: string): $CancellablePromise<git$0.StashEntry[] | null> {
+    return $Call.ByID(2068009190, repoPath);
 }
 
 /**
@@ -158,4 +187,32 @@ export function SelectDirectory(): $CancellablePromise<string> {
 
 export function SetRecentMenu(menu: application$0.Menu | null): $CancellablePromise<void> {
     return $Call.ByID(3567156567, menu);
+}
+
+/**
+ * Stash stashes all uncommitted changes, untracked files included.
+ */
+export function Stash(repoPath: string, message: string): $CancellablePromise<string> {
+    return $Call.ByID(1325586642, repoPath, message);
+}
+
+/**
+ * StashApply applies the stash with this hash and keeps it.
+ */
+export function StashApply(repoPath: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(3648520378, repoPath, hash);
+}
+
+/**
+ * StashDrop deletes the stash with this hash.
+ */
+export function StashDrop(repoPath: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(1123069703, repoPath, hash);
+}
+
+/**
+ * StashPop applies and drops the stash with this hash ("" for the latest).
+ */
+export function StashPop(repoPath: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(106599041, repoPath, hash);
 }

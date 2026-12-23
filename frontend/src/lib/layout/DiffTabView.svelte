@@ -1,11 +1,21 @@
+<script lang="ts" module>
+  export type DiffSource =
+    | { kind: "wip"; path: string; untracked: boolean }
+    | { kind: "commit"; path: string; hash: string }
+    | { kind: "stash"; path: string; hash: string; untracked: boolean };
+
+  /** Identity of a diff tab: opening the same source again focuses its tab. */
+  export function diffKey(s: DiffSource): string {
+    if (s.kind === "wip") return `wip:${s.path}`;
+    if (s.kind === "commit") return `commit:${s.hash}:${s.path}`;
+    return `stash:${s.hash}:${s.untracked ? "u" : "t"}:${s.path}`;
+  }
+</script>
+
 <script lang="ts">
   import { GitService } from "../../../bindings/gitgummy";
   import type { WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
   import DiffView from "./DiffView.svelte";
-
-  export type DiffSource =
-    | { kind: "wip"; path: string; untracked: boolean }
-    | { kind: "commit"; path: string; hash: string };
 
   let { repoPath, source, work }: { repoPath: string; source: DiffSource; work: WorkingStatus | null } = $props();
 
@@ -24,7 +34,9 @@
     const req =
       src.kind === "wip"
         ? GitService.GetFileDiff(path, src.path, src.untracked)
-        : GitService.GetCommitFileDiff(path, src.hash, src.path);
+        : src.kind === "stash"
+          ? GitService.GetStashFileDiff(path, src.hash, src.path, src.untracked)
+          : GitService.GetCommitFileDiff(path, src.hash, src.path);
     req
       .then((out) => {
         if (mySeq !== seq) return;
@@ -46,7 +58,11 @@
   <div class="flex h-8 shrink-0 items-center gap-2 border-b border-app-border px-3 text-xs">
     <span class="truncate font-mono text-app-text" title={source.path}>{source.path}</span>
     <span class="shrink-0 text-app-muted">
-      {source.kind === "wip" ? "uncommitted changes" : `commit ${source.hash.slice(0, 7)}`}
+      {source.kind === "wip"
+        ? "uncommitted changes"
+        : source.kind === "stash"
+          ? `stash ${source.hash.slice(0, 7)}`
+          : `commit ${source.hash.slice(0, 7)}`}
     </span>
   </div>
   <DiffView {diff} {error} {loading} />

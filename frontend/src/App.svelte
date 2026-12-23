@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitService } from "../bindings/gitgummy";
-  import type { Ref, RefsInfo, WorkingStatus } from "../bindings/gitgummy/internal/git/models";
+  import type { Ref, RefsInfo, StashEntry, WorkingStatus } from "../bindings/gitgummy/internal/git/models";
   import { parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
   import TitleBar from "./lib/layout/TitleBar.svelte";
@@ -13,7 +13,8 @@
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
   import CommitPanel from "./lib/layout/CommitPanel.svelte";
-  import DiffTabView, { type DiffSource } from "./lib/layout/DiffTabView.svelte";
+  import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
+  import StashPanel from "./lib/layout/StashPanel.svelte";
   import IconX from "~icons/lucide/x";
   import IconHistory from "~icons/lucide/history";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
@@ -46,6 +47,9 @@
   let terminalOpen = $state(false);
   let changesOpen = $state(false);
   let selectedHash = $state("");
+  let selectedStash = $state("");
+  let stashes = $state.raw<StashEntry[]>([]);
+  const selectedStashEntry = $derived(stashes.find((s) => s.hash === selectedStash));
   // File diffs open as tabs next to the History view.
   type DiffTab = { key: string; title: string; source: DiffSource };
   let diffTabs = $state<DiffTab[]>([]);
@@ -53,7 +57,7 @@
   const activeDiff = $derived(diffTabs.find((t) => t.key === activeView));
 
   function openDiff(source: DiffSource) {
-    const key = source.kind === "wip" ? `wip:${source.path}` : `commit:${source.hash}:${source.path}`;
+    const key = diffKey(source);
     if (!diffTabs.some((t) => t.key === key)) {
       diffTabs = [...diffTabs, { key, title: source.path.slice(source.path.lastIndexOf("/") + 1), source }];
     }
@@ -160,6 +164,16 @@
     // If the history fits in the first page, this returns empty at once.
     const restReq = GitService.GetCommitLog(path, FIRST_PAGE, 0);
     restReq.catch(() => {}); // handled below; avoid an unhandled rejection if the first page fails
+    GitService.ListStashes(path)
+      .then((list) => {
+        if (!current()) return;
+        stashes = list ?? [];
+        // Stash diff tabs of stashes that are gone show nothing useful.
+        const alive = new Set(stashes.map((s) => s.hash));
+        diffTabs = diffTabs.filter((t) => t.source.kind !== "stash" || alive.has(t.source.hash));
+        if (!diffTabs.some((t) => t.key === activeView)) activeView = "history";
+      })
+      .catch(() => {});
     const [refs, firstText] = await Promise.all([
       GitService.GetRefs(path),
       GitService.GetCommitLog(path, 0, FIRST_PAGE),
@@ -186,6 +200,8 @@
 
   function resetView() {
     graphSeq++;
+    stashes = [];
+    selectedStash = "";
     refsInfo = null;
     loadingMore = false;
     diffTabs = [];
@@ -296,7 +312,7 @@
     await refreshWork();
   }
 
-  async function afterCommit() {
+  async function afterCommit(push: boolean) {
     await loadGraph(repoPath);
     await refreshWork();
     // Uncommitted diffs are obsolete once committed.
@@ -305,6 +321,10 @@
     // Show the commit that was just made.
     changesOpen = false;
     selectedHash = refsInfo?.head ?? "";
+    if (push) {
+      if (remotes.length === 0) error = "Committed, but this repository has no remote to push to";
+      else await executePush(pushRemote || remotes[0]);
+    }
   }
 
   // Re-read uncommitted changes, e.g. after returning from an editor or terminal.
@@ -335,6 +355,71 @@
     } finally {
       syncing = false;
     }
+  }
+
+  // Run a local git action, then show its first output line and reload.
+  async function runAction(note: string, action: () => Promise<string | void>): Promise<boolean> {
+    if (!repoPath || syncing) return false;
+    const path = repoPath;
+    syncing = true;
+    syncNote = note;
+    error = "";
+    try {
+      const out = await action();
+      syncNote = (out && out.split("\n")[0]) || "";
+      await loadGraph(path);
+      await refreshWork();
+      return true;
+    } catch (err) {
+      syncNote = "";
+      error = err instanceof Error ? err.message : String(err);
+      return false;
+    } finally {
+      syncing = false;
+    }
+  }
+
+  const branchStart = $derived(!changesOpen && selectedHash ? selectedHash : "");
+
+  function handleBranch(name: string, checkout: boolean) {
+    const start = branchStart;
+    return runAction(`Creating branch ${name}...`, async () => {
+      await GitService.CreateBranch(repoPath, name, start, checkout);
+      return checkout ? `Switched to new branch ${name}` : `Created branch ${name}`;
+    });
+  }
+
+  function handleStash() {
+    return runAction("Stashing changes...", async () => {
+      await GitService.Stash(repoPath, "");
+      changesOpen = false;
+      return "Changes stashed";
+    });
+  }
+
+  function handlePop() {
+    return runAction("Applying stash...", async () => {
+      await GitService.StashPop(repoPath, "");
+      return "Stash applied";
+    });
+  }
+
+  function stashAction(kind: "apply" | "pop" | "drop", hash: string) {
+    const st = stashes.find((s) => s.hash === hash);
+    const name = st?.ref ?? "stash";
+    const run = { apply: GitService.StashApply, pop: GitService.StashPop, drop: GitService.StashDrop }[kind];
+    const verb = { apply: "Applying", pop: "Popping", drop: "Dropping" }[kind];
+    const done = { apply: "Applied", pop: "Popped", drop: "Dropped" }[kind];
+    return runAction(`${verb} ${name}...`, async () => {
+      await run(repoPath, hash);
+      return `${done} ${name}`;
+    });
+  }
+
+  function selectStash(hash: string) {
+    changesOpen = false;
+    selectedHash = "";
+    selectedStash = hash;
   }
 
   async function handlePush() {
@@ -416,9 +501,15 @@
     onSelectPullRemote={(r) => (pullRemote = r)}
     onSelectPushRemote={(r) => (pushRemote = r)}
     onTerminal={toggleTerminal}
+    hasWork={(work?.total ?? 0) > 0}
+    hasStash={!!refsInfo?.stash}
+    branchFrom={branchStart ? branchStart.slice(0, 7) : branch || "HEAD"}
+    onBranch={handleBranch}
+    onStash={handleStash}
+    onPop={handlePop}
   />
   <div class="flex min-h-0 flex-1">
-    <Sidebar {branch} />
+    <Sidebar {branch} {stashes} {selectedStash} onSelectStash={selectStash} />
     <div class="flex min-w-0 flex-1 flex-col">
       {#if diffTabs.length > 0}
         <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
@@ -464,10 +555,12 @@
       selected={changesOpen ? "wip" : selectedHash}
       onSelectWip={() => {
         selectedHash = "";
+        selectedStash = "";
         changesOpen = true;
       }}
       onSelectCommit={(hash) => {
         changesOpen = false;
+        selectedStash = "";
         selectedHash = hash;
       }}
     />
@@ -494,6 +587,18 @@
           onClose={() => (selectedHash = "")}
         />
       {/key}
+    {:else if selectedStashEntry && repoPath}
+      <StashPanel
+        {repoPath}
+        stash={selectedStashEntry}
+        busy={syncing}
+        activeKey={activeView}
+        onOpenFile={(path, untracked) => openDiff({ kind: "stash", hash: selectedStashEntry.hash, path, untracked })}
+        onApply={() => stashAction("apply", selectedStash)}
+        onPop={() => stashAction("pop", selectedStash)}
+        onDrop={() => stashAction("drop", selectedStash)}
+        onClose={() => (selectedStash = "")}
+      />
     {/if}
   </div>
   {#if terminalOpen && repoPath}

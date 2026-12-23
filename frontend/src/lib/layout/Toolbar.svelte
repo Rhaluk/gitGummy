@@ -26,6 +26,12 @@
     onSelectPullRemote,
     onSelectPushRemote,
     onTerminal,
+    hasWork = false,
+    hasStash = false,
+    branchFrom = "HEAD",
+    onBranch,
+    onStash,
+    onPop,
   }: {
     repoName: string;
     branch: string;
@@ -38,11 +44,38 @@
     onSelectPullRemote: (remote: string) => void;
     onSelectPushRemote: (remote: string) => void;
     onTerminal: () => void;
+    hasWork?: boolean;
+    hasStash?: boolean;
+    /** Where a new branch starts: the selected commit or the current branch. */
+    branchFrom?: string;
+    onBranch: (name: string, checkout: boolean) => Promise<boolean>;
+    onStash: () => void;
+    onPop: () => void;
   } = $props();
 
-  type Action = { label: string; icon: Component; disabled?: boolean; onclick?: () => void };
+  let branchName = $state("");
+  let branchCheckout = $state(true);
+  let branchGroupEl: HTMLDivElement | undefined = $state();
+  let branchInput: HTMLInputElement | undefined = $state();
 
-  let openMenu = $state<"pull" | "push" | null>(null);
+  function toggleBranchMenu() {
+    openMenu = openMenu === "branch" ? null : "branch";
+    if (openMenu === "branch") {
+      branchName = "";
+      queueMicrotask(() => branchInput?.focus());
+    }
+  }
+
+  async function submitBranch(e: SubmitEvent) {
+    e.preventDefault();
+    const name = branchName.trim();
+    if (!name || syncing) return;
+    if (await onBranch(name, branchCheckout)) openMenu = null;
+  }
+
+  type Action = { label: string; icon: Component; disabled?: boolean; title?: string; onclick?: () => void };
+
+  let openMenu = $state<"pull" | "push" | "branch" | null>(null);
   let pullGroupEl: HTMLDivElement | undefined = $state();
   let pushGroupEl: HTMLDivElement | undefined = $state();
 
@@ -51,6 +84,8 @@
     if (openMenu === "pull" && pullGroupEl && !pullGroupEl.contains(target)) {
       openMenu = null;
     } else if (openMenu === "push" && pushGroupEl && !pushGroupEl.contains(target)) {
+      openMenu = null;
+    } else if (openMenu === "branch" && branchGroupEl && !branchGroupEl.contains(target)) {
       openMenu = null;
     }
   }
@@ -67,6 +102,7 @@
 {#snippet actionButton(a: Action)}
   <button
     disabled={a.disabled}
+    title={a.title}
     onclick={a.onclick}
     class="flex w-14 flex-col items-center gap-1 rounded py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
   >
@@ -159,9 +195,59 @@
       {@render remoteAction("push", "Push", IconPush, pushRemote, onPush, onSelectPushRemote)}
     </div>
 
-    {@render actionButton({ label: "Branch", icon: IconBranch })}
-    {@render actionButton({ label: "Stash", icon: IconStash, disabled: true })}
-    {@render actionButton({ label: "Pop", icon: IconPop, disabled: true })}
+    <div class="relative" bind:this={branchGroupEl}>
+      {@render actionButton({
+        label: "Branch",
+        icon: IconBranch,
+        disabled: !repoName || syncing,
+        title: `New branch from ${branchFrom}`,
+        onclick: toggleBranchMenu,
+      })}
+      {#if openMenu === "branch"}
+        <form
+          class="absolute top-full left-1/2 z-50 mt-1 w-64 -translate-x-1/2 space-y-2 rounded border border-app-border bg-app-panel p-3 shadow-xl"
+          onsubmit={submitBranch}
+        >
+          <div class="text-[11px] text-app-muted">
+            New branch from <span class="font-mono text-app-text">{branchFrom}</span>
+          </div>
+          <input
+            bind:this={branchInput}
+            bind:value={branchName}
+            class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+            placeholder="feature/my-branch"
+            spellcheck="false"
+            autocomplete="off"
+            disabled={syncing}
+          />
+          <label class="flex items-center gap-2 text-xs text-app-muted">
+            <input type="checkbox" bind:checked={branchCheckout} class="accent-app-accent" />
+            Check out after creating
+          </label>
+          <button
+            type="submit"
+            class="w-full rounded bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+            disabled={!branchName.trim() || syncing}
+          >
+            Create branch
+          </button>
+        </form>
+      {/if}
+    </div>
+    {@render actionButton({
+      label: "Stash",
+      icon: IconStash,
+      disabled: !repoName || syncing || !hasWork,
+      title: "Stash all changes, untracked files included",
+      onclick: onStash,
+    })}
+    {@render actionButton({
+      label: "Pop",
+      icon: IconPop,
+      disabled: !repoName || syncing || !hasStash,
+      title: "Apply and drop the latest stash",
+      onclick: onPop,
+    })}
     <div class="mx-2 h-10 w-px bg-app-border"></div>
     {@render actionButton({ label: "Terminal", icon: IconTerminal, disabled: !repoName, onclick: onTerminal })}
   </div>

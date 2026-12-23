@@ -7,5 +7,6 @@ export type {
     Ref,
     RefsInfo,
     RewordInfo,
+    StashEntry,
     WorkingStatus
 } from "./models.js";
