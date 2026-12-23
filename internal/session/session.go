@@ -47,6 +47,15 @@ func (s *Store) Load() State {
 	if err := json.Unmarshal(data, &st); err != nil || st.Tabs == nil {
 		return empty
 	}
+	// Folders deleted since the last run (temporary checkouts, removed
+	// worktrees) would only reopen as broken tabs.
+	tabs := []string{}
+	for _, t := range st.Tabs {
+		if info, err := os.Stat(t); err == nil && info.IsDir() {
+			tabs = append(tabs, t)
+		}
+	}
+	st.Tabs = tabs
 	return st
 }
 

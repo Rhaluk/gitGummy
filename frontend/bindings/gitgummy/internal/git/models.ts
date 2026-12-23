@@ -119,3 +119,15 @@ export interface WorkingStatus {
      */
     "files": FileChange[] | null;
 }
+
+/**
+ * Worktree is one checkout of the repository: the main one or a linked one.
+ */
+export interface Worktree {
+    "path": string;
+
+    /**
+     * Branch is the checked-out branch, or "" when detached.
+     */
+    "branch": string;
+}

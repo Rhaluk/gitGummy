@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Component } from "svelte";
+  import type { Ref, Worktree } from "../../../bindings/gitgummy/internal/git/models";
+  import BranchMenu from "./BranchMenu.svelte";
   import IconCheck from "~icons/lucide/check";
   import IconChevronDown from "~icons/lucide/chevron-down";
   import IconChevronRight from "~icons/lucide/chevron-right";
@@ -33,6 +35,11 @@
     onStash,
     onPop,
     onSearch,
+    repoPath = "",
+    refs = [],
+    worktrees = [],
+    onSwitchBranch,
+    onOpenBranchTab,
   }: {
     repoName: string;
     branch: string;
@@ -53,7 +60,14 @@
     onStash: () => void;
     onPop: () => void;
     onSearch: () => void;
+    repoPath?: string;
+    refs?: Ref[];
+    worktrees?: Worktree[];
+    onSwitchBranch: (name: string, remote: boolean) => void;
+    onOpenBranchTab: (name: string, remote: boolean) => void;
   } = $props();
+
+  let switchGroupEl: HTMLDivElement | undefined = $state();
 
   let branchName = $state("");
   let branchCheckout = $state(true);
@@ -77,7 +91,7 @@
 
   type Action = { label: string; icon: Component; disabled?: boolean; title?: string; onclick?: () => void };
 
-  let openMenu = $state<"pull" | "push" | "branch" | null>(null);
+  let openMenu = $state<"pull" | "push" | "branch" | "switch" | null>(null);
   let pullGroupEl: HTMLDivElement | undefined = $state();
   let pushGroupEl: HTMLDivElement | undefined = $state();
 
@@ -88,6 +102,8 @@
     } else if (openMenu === "push" && pushGroupEl && !pushGroupEl.contains(target)) {
       openMenu = null;
     } else if (openMenu === "branch" && branchGroupEl && !branchGroupEl.contains(target)) {
+      openMenu = null;
+    } else if (openMenu === "switch" && switchGroupEl && !switchGroupEl.contains(target)) {
       openMenu = null;
     }
   }
@@ -177,12 +193,34 @@
       </button>
     </div>
     <IconChevronRight class="mt-3 size-4 text-app-muted" />
-    <div class="flex min-w-28 flex-col">
+    <div class="relative flex min-w-28 flex-col" bind:this={switchGroupEl}>
       <span class="text-[11px] text-app-muted">branch</span>
-      <button class="flex items-center justify-between gap-6 text-base text-app-text">
-        {branch || "-"}
-        <IconChevronDown class="size-3.5 text-app-muted" />
+      <button
+        class="flex items-center justify-between gap-6 rounded text-base text-app-text hover:text-white disabled:text-app-muted"
+        disabled={!repoName || syncing}
+        title="Switch branch or open one in a new tab"
+        onclick={() => (openMenu = openMenu === "switch" ? null : "switch")}
+      >
+        <span class="max-w-56 truncate">{branch || "-"}</span>
+        <IconChevronDown class="size-3.5 shrink-0 text-app-muted" />
       </button>
+      {#if openMenu === "switch"}
+        <BranchMenu
+          {refs}
+          {branch}
+          {repoPath}
+          {worktrees}
+          busy={syncing}
+          onSwitch={(name, remote) => {
+            openMenu = null;
+            onSwitchBranch(name, remote);
+          }}
+          onOpenTab={(name, remote) => {
+            openMenu = null;
+            onOpenBranchTab(name, remote);
+          }}
+        />
+      {/if}
     </div>
   </div>
 

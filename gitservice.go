@@ -121,6 +121,23 @@ func (s *GitService) GetStashFileDiff(repoPath, hash, file string, untracked boo
 	return git.GetStashFileDiff(repoPath, hash, file, untracked)
 }
 
+// SwitchBranch checks out a local branch, or the local branch of a remote one
+// (creating it to track the remote if needed).
+func (s *GitService) SwitchBranch(repoPath, name string, remote bool) error {
+	return git.SwitchBranch(repoPath, name, remote)
+}
+
+// ListWorktrees returns every worktree of the repository, the main one first.
+func (s *GitService) ListWorktrees(repoPath string) ([]git.Worktree, error) {
+	return git.ListWorktrees(repoPath)
+}
+
+// OpenBranchWorktree returns a directory with the branch checked out, adding
+// a worktree beside the main checkout if the branch has none yet.
+func (s *GitService) OpenBranchWorktree(repoPath, name string, remote bool) (string, error) {
+	return git.OpenBranchWorktree(repoPath, name, remote)
+}
+
 // ListRemotes returns the configured remote names for the repository at repoPath.
 func (s *GitService) ListRemotes(repoPath string) ([]string, error) {
 	return git.ListRemotes(repoPath)

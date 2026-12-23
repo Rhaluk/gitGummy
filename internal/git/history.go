@@ -11,6 +11,7 @@ import (
 var (
 	ErrEmptyPath      = errors.New("repository path is required")
 	ErrNotARepository = errors.New("path is not a git repository")
+	ErrFolderMissing  = errors.New("this folder no longer exists (it was moved or deleted)")
 )
 
 // repoDir resolves repoPath to an existing directory. It does not start git:
@@ -23,6 +24,9 @@ func repoDir(repoPath string) (string, error) {
 	}
 
 	info, err := os.Stat(resolved)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("%w: %s", ErrFolderMissing, resolved)
+	}
 	if err != nil {
 		return "", fmt.Errorf("cannot access path %q: %w", resolved, err)
 	}

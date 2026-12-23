@@ -151,6 +151,21 @@ export function ListStashes(repoPath: string): $CancellablePromise<git$0.StashEn
 }
 
 /**
+ * ListWorktrees returns every worktree of the repository, the main one first.
+ */
+export function ListWorktrees(repoPath: string): $CancellablePromise<git$0.Worktree[] | null> {
+    return $Call.ByID(1126437789, repoPath);
+}
+
+/**
+ * OpenBranchWorktree returns a directory with the branch checked out, adding
+ * a worktree beside the main checkout if the branch has none yet.
+ */
+export function OpenBranchWorktree(repoPath: string, name: string, remote: boolean): $CancellablePromise<string> {
+    return $Call.ByID(4036606700, repoPath, name, remote);
+}
+
+/**
  * PullRepo runs `git pull` (from the specified remote if non-empty) in repoPath.
  */
 export function PullRepo(repoPath: string, remote: string): $CancellablePromise<string> {
@@ -215,4 +230,12 @@ export function StashDrop(repoPath: string, hash: string): $CancellablePromise<s
  */
 export function StashPop(repoPath: string, hash: string): $CancellablePromise<string> {
     return $Call.ByID(106599041, repoPath, hash);
+}
+
+/**
+ * SwitchBranch checks out a local branch, or the local branch of a remote one
+ * (creating it to track the remote if needed).
+ */
+export function SwitchBranch(repoPath: string, name: string, remote: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3683556681, repoPath, name, remote);
 }

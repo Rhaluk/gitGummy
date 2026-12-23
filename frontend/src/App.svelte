@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitService } from "../bindings/gitgummy";
-  import type { Ref, RefsInfo, StashEntry, WorkingStatus } from "../bindings/gitgummy/internal/git/models";
+  import type { Ref, RefsInfo, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
   import { parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
   import TitleBar from "./lib/layout/TitleBar.svelte";
@@ -53,6 +53,7 @@
   let selectedHash = $state("");
   let selectedStash = $state("");
   let stashes = $state.raw<StashEntry[]>([]);
+  let worktrees = $state.raw<Worktree[]>([]);
   const selectedStashEntry = $derived(stashes.find((s) => s.hash === selectedStash));
   // File diffs open as tabs next to the History view.
   type DiffTab = { key: string; title: string; source: DiffSource };
@@ -87,9 +88,13 @@
   });
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
-  const tabItems = $derived(
-    tabs.map((t) => ({ id: t.id, title: t.path ? folderName(t.path) : "New Tab", path: t.path })),
-  );
+  // Branch worktrees live in "<repo>.worktrees/<branch>"; title them "repo · branch".
+  function tabTitle(path: string): string {
+    if (!path) return "New Tab";
+    const parent = folderName(path.slice(0, path.length - folderName(path).length).replace(/[\\/]+$/, ""));
+    return parent.endsWith(".worktrees") ? `${parent.slice(0, -".worktrees".length)} · ${folderName(path)}` : folderName(path);
+  }
+  const tabItems = $derived(tabs.map((t) => ({ id: t.id, title: tabTitle(t.path), path: t.path })));
 
   // Persist open tabs and the active one so the next launch restores them.
   $effect(() => {
@@ -191,6 +196,11 @@
     // If the history fits in the first page, this returns empty at once.
     const restReq = GitService.GetCommitLog(path, FIRST_PAGE, 0);
     restReq.catch(() => {}); // handled below; avoid an unhandled rejection if the first page fails
+    GitService.ListWorktrees(path)
+      .then((list) => {
+        if (current()) worktrees = list ?? [];
+      })
+      .catch(() => {});
     GitService.ListStashes(path)
       .then((list) => {
         if (!current()) return;
@@ -228,6 +238,7 @@
   function resetView() {
     graphSeq++;
     stashes = [];
+    worktrees = [];
     selectedStash = "";
     refsInfo = null;
     loadingMore = false;
@@ -432,6 +443,33 @@
     });
   }
 
+  function switchBranch(name: string, remote: boolean) {
+    return runAction(`Switching to ${name}...`, async () => {
+      await GitService.SwitchBranch(repoPath, name, remote);
+      selectedHash = "";
+      return `Switched to ${name}`;
+    });
+  }
+
+  // A tab per branch: each branch tab is a git worktree with its own files.
+  async function openBranchTab(name: string, remote: boolean) {
+    if (!repoPath || syncing) return;
+    syncing = true;
+    syncNote = `Opening ${name}...`;
+    error = "";
+    try {
+      const path = await GitService.OpenBranchWorktree(repoPath, name, remote);
+      syncNote = "";
+      syncing = false;
+      await openRepoPath(path);
+    } catch (err) {
+      syncNote = "";
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      syncing = false;
+    }
+  }
+
   function stashAction(kind: "apply" | "pop" | "drop", hash: string) {
     const st = stashes.find((s) => s.hash === hash);
     const name = st?.ref ?? "stash";
@@ -536,6 +574,11 @@
     onStash={handleStash}
     onPop={handlePop}
     onSearch={openSearch}
+    {repoPath}
+    refs={refsInfo?.refs ?? []}
+    {worktrees}
+    onSwitchBranch={switchBranch}
+    onOpenBranchTab={openBranchTab}
   />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} {stashes} {selectedStash} onSelectStash={selectStash} />

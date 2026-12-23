@@ -8,5 +8,6 @@ export type {
     RefsInfo,
     RewordInfo,
     StashEntry,
-    WorkingStatus
+    WorkingStatus,
+    Worktree
 } from "./models.js";
