@@ -11,6 +11,11 @@
   --color-app-accent: #3aa0d8;
 }
 
+/* The UI is dark: draw native scrollbars and form controls dark too. */
+:root {
+  color-scheme: dark;
+}
+
 html,
 body,
 #app {
@@ -28,4 +33,12 @@ body,
 
 .no-drag {
   --wails-draggable: no-drag;
+}
+
+/* Scrollable but without a visible scrollbar (the tab strip). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

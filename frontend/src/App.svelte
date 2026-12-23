@@ -89,13 +89,16 @@
   });
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
-  // Branch worktrees live in "<repo>.worktrees/<branch>"; title them "repo · branch".
-  function tabTitle(path: string): string {
-    if (!path) return "New Tab";
+  // Branch worktrees live in "<repo>.worktrees/<branch>". Their tabs lead with
+  // the branch, which is what tells them apart, and name the repo after it.
+  function tabTitle(path: string): { title: string; subtitle: string } {
+    if (!path) return { title: "New Tab", subtitle: "" };
     const parent = folderName(path.slice(0, path.length - folderName(path).length).replace(/[\\/]+$/, ""));
-    return parent.endsWith(".worktrees") ? `${parent.slice(0, -".worktrees".length)} · ${folderName(path)}` : folderName(path);
+    return parent.endsWith(".worktrees")
+      ? { title: folderName(path), subtitle: parent.slice(0, -".worktrees".length) }
+      : { title: folderName(path), subtitle: "" };
   }
-  const tabItems = $derived(tabs.map((t) => ({ id: t.id, title: tabTitle(t.path), path: t.path })));
+  const tabItems = $derived(tabs.map((t) => ({ id: t.id, ...tabTitle(t.path), path: t.path })));
 
   // Persist open tabs and the active one so the next launch restores them.
   $effect(() => {
@@ -265,6 +268,16 @@
     syncNote = "";
     error = "";
     loading = false;
+  }
+
+  // Tab order is part of the saved session, so it is restored on next launch.
+  function reorderTab(id: number, index: number) {
+    const from = tabs.findIndex((t) => t.id === id);
+    if (from === -1 || from === index) return;
+    const next = [...tabs];
+    const [moved] = next.splice(from, 1);
+    next.splice(Math.max(0, Math.min(index, next.length)), 0, moved);
+    tabs = next;
   }
 
   function newTab() {
@@ -630,6 +643,7 @@
     onSelectTab={selectTab}
     onCloseTab={closeTab}
     onNewTab={newTab}
+    onReorderTab={reorderTab}
     {isMac}
     {recentRepos}
     onOpen={openRepo}

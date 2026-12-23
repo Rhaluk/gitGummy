@@ -38,10 +38,13 @@ func main() {
 		Title:  "GitGummy",
 		Width:  1200,
 		Height: 760,
+		// No InvisibleTitleBarHeight: that native drag strip takes every click
+		// in it and ignores the page, so tabs could not be dragged. The title
+		// bar is marked draggable in CSS instead (--wails-draggable on .drag),
+		// with its tabs and buttons excluded (.no-drag).
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 50,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
+			Backdrop: application.MacBackdropTranslucent,
+			TitleBar: application.MacTitleBarHiddenInset,
 		},
 		BackgroundColour: application.NewRGB(15, 17, 23),
 		URL:              "/",
