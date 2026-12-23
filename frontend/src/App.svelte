@@ -44,7 +44,11 @@
   let syncNote = $state("");
   let pushRemotes = $state<string[] | null>(null);
   let error = $state("");
-  let terminalOpen = $state(false);
+  // One terminal per repository tab. Switching tabs only hides it, so a running
+  // command and the scrollback survive; closing the terminal or the tab ends it.
+  type TabTerminal = { tabId: number; dir: string; shown: boolean };
+  let terminals = $state<TabTerminal[]>([]);
+  const activeTerminal = $derived(terminals.find((t) => t.tabId === activeId));
   let changesOpen = $state(false);
   let selectedHash = $state("");
   let selectedStash = $state("");
@@ -126,7 +130,13 @@
   });
 
   function toggleTerminal() {
-    terminalOpen = !terminalOpen;
+    if (!repoPath) return;
+    if (activeTerminal) activeTerminal.shown = !activeTerminal.shown;
+    else terminals = [...terminals, { tabId: activeId, dir: repoPath, shown: true }];
+  }
+
+  function closeTerminal() {
+    terminals = terminals.filter((t) => t.tabId !== activeId);
   }
 
   async function restoreSession() {
@@ -239,6 +249,7 @@
     const idx = tabs.findIndex((t) => t.id === id);
     if (idx < 0) return;
     tabs = tabs.filter((t) => t.id !== id);
+    terminals = terminals.filter((t) => t.tabId !== id); // ends that tab's shell
     if (id !== activeId) return;
     const next = tabs[Math.min(idx, tabs.length - 1)];
     if (next) {
@@ -601,10 +612,12 @@
       />
     {/if}
   </div>
-  {#if terminalOpen && repoPath}
-    {#key repoPath}
-      <TerminalPanel dir={repoPath} onClose={() => (terminalOpen = false)} />
-    {/key}
+  {#if terminals.length > 0}
+    <TerminalPanel
+      terminals={terminals.map((t) => ({ id: `tab-${t.tabId}`, dir: t.dir }))}
+      activeId={activeTerminal?.shown ? `tab-${activeTerminal.tabId}` : ""}
+      onClose={closeTerminal}
+    />
   {/if}
   {#if pushRemotes}
     <RemotePickerModal
