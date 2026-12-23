@@ -1,6 +1,7 @@
 <script lang="ts">
   import { GitService } from "../../../bindings/gitgummy";
-  import type { Commit, CommitFile, RewordInfo } from "../../../bindings/gitgummy/internal/git/models";
+  import type { CommitFile, RewordInfo } from "../../../bindings/gitgummy/internal/git/models";
+  import type { GraphCommit } from "../graph";
   import { relativeTime } from "../format";
   import { composeMessage, parseMessage } from "../message";
   import IconX from "~icons/lucide/x";
@@ -8,7 +9,7 @@
 
   let { repoPath, commit, activeKey, onOpenFile, onReworded, onClose }: {
     repoPath: string;
-    commit: Commit;
+    commit: GraphCommit;
     activeKey: string;
     onOpenFile: (path: string) => void;
     onReworded: (newHash: string) => void | Promise<void>;
@@ -19,7 +20,20 @@
   let filesError = $state("");
   let filesSeq = 0;
 
-  const parsed = $derived(parseMessage(commit.message));
+  // The graph carries subjects only; the full message is loaded on demand.
+  let message = $state("");
+  const parsed = $derived(parseMessage(message || commit.subject));
+
+  $effect(() => {
+    const path = repoPath;
+    const hash = commit.hash;
+    message = "";
+    GitService.GetCommitMessage(path, hash)
+      .then((m) => {
+        if (hash === commit.hash) message = m;
+      })
+      .catch(() => {});
+  });
 
   let info = $state<RewordInfo | null>(null);
   let editing = $state(false);
@@ -43,7 +57,8 @@
   });
 
   function startEdit() {
-    if (editing) return;
+    // Editing before the full message arrives would drop its body and trailers.
+    if (editing || !message) return;
     subject = parsed.subject;
     body = parsed.body;
     trailers = parsed.trailers;
@@ -104,7 +119,7 @@
 
 <aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
-    <span class="font-mono text-[11px] tracking-wide text-app-muted">COMMIT · {commit.shortHash}</span>
+    <span class="font-mono text-[11px] tracking-wide text-app-muted">COMMIT · {commit.hash.slice(0, 7)}</span>
     <button class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
       <IconX class="size-3.5" />
     </button>
@@ -191,7 +206,7 @@
           <div class="mt-1.5 border-l-2 border-app-border pl-2 font-mono text-[11px] break-words whitespace-pre-wrap text-app-muted">{parsed.trailers}</div>
         {/if}
       </div>
-      <div class="mt-1 text-xs text-app-muted">{commit.authorName} · {relativeTime(commit.authorDate)}</div>
+      <div class="mt-1 text-xs text-app-muted">{commit.author} · {relativeTime(commit.time)}</div>
     {/if}
   </div>
 

@@ -51,11 +51,18 @@ export function GetCommitFiles(repoPath: string, hash: string): $CancellableProm
 }
 
 /**
- * GetCommitHistory returns the commit history for the repository at or containing repoPath.
- * Pass limit <= 0 to fetch all reachable commits from HEAD.
+ * GetCommitLog returns one page of the commit graph of all refs as packed
+ * text; see git.GetCommitLog for the format. limit <= 0 means no limit.
  */
-export function GetCommitHistory(repoPath: string, limit: number): $CancellablePromise<git$0.Commit[] | null> {
-    return $Call.ByID(940359990, repoPath, limit);
+export function GetCommitLog(repoPath: string, skip: number, limit: number): $CancellablePromise<string> {
+    return $Call.ByID(2987898580, repoPath, skip, limit);
+}
+
+/**
+ * GetCommitMessage returns the full message of a commit.
+ */
+export function GetCommitMessage(repoPath: string, hash: string): $CancellablePromise<string> {
+    return $Call.ByID(3942689917, repoPath, hash);
 }
 
 /**
@@ -77,6 +84,13 @@ export function GetOS(): $CancellablePromise<string> {
  */
 export function GetRecentRepos(): $CancellablePromise<string[] | null> {
     return $Call.ByID(2960567177);
+}
+
+/**
+ * GetRefs returns HEAD, the current branch and all branches and tags.
+ */
+export function GetRefs(repoPath: string): $CancellablePromise<git$0.RefsInfo> {
+    return $Call.ByID(1310663585, repoPath);
 }
 
 /**

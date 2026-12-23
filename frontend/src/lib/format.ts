@@ -9,8 +9,10 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
-export function relativeTime(iso: string): string {
-  const diff = (new Date(iso).getTime() - Date.now()) / 1000;
+/** Relative time of an ISO date string or unix seconds. */
+export function relativeTime(when: string | number): string {
+  const ms = typeof when === "number" ? when * 1000 : new Date(when).getTime();
+  const diff = (ms - Date.now()) / 1000;
   for (const [unit, secs] of units) {
     if (Math.abs(diff) >= secs) return rtf.format(Math.round(diff / secs), unit);
   }

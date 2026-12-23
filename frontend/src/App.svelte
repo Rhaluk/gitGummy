@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitService } from "../bindings/gitgummy";
-  import type { Commit, WorkingStatus } from "../bindings/gitgummy/internal/git/models";
+  import type { Ref, RefsInfo, WorkingStatus } from "../bindings/gitgummy/internal/git/models";
+  import { parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
   import TitleBar from "./lib/layout/TitleBar.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
@@ -26,7 +27,11 @@
   let sessionReady = false;
   let loadSeq = 0;
   let repoPath = $derived(tabs.find((t) => t.id === activeId)?.path ?? "");
-  let commits = $state<Commit[]>([]);
+  // Raw state: the graph can hold 100k+ commits, which must not be proxied.
+  let commits = $state.raw<GraphCommit[]>([]);
+  let refsInfo = $state.raw<RefsInfo | null>(null);
+  let loadingMore = $state(false);
+  let graphSeq = 0;
   let work = $state<WorkingStatus | null>(null);
   let remotes = $state<string[]>([]);
   let pullRemote = $state("");
@@ -61,7 +66,17 @@
     if (activeView === key) activeView = diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ?? "history";
   }
 
-  const selectedCommit = $derived(commits.find((c) => c.hash === selectedHash));
+  const commitByHash = $derived(new Map(commits.map((c) => [c.hash, c])));
+  const selectedCommit = $derived(commitByHash.get(selectedHash));
+  const refsByHash = $derived.by(() => {
+    const m = new Map<string, Ref[]>();
+    for (const r of refsInfo?.refs ?? []) {
+      const list = m.get(r.hash);
+      if (list) list.push(r);
+      else m.set(r.hash, [r]);
+    }
+    return m;
+  });
 
   const repoName = $derived(repoPath ? folderName(repoPath) : "");
   const tabItems = $derived(
@@ -74,10 +89,14 @@
     const active = repoPath;
     if (sessionReady) void GitService.SaveSession({ tabs: paths, active });
   });
-  // Branch reading is not implemented on the backend yet.
-  const branch = $derived(repoPath ? "main" : "");
+  const branch = $derived(refsInfo?.branch || (refsInfo?.head ? "detached HEAD" : ""));
   const status = $derived(
-    syncNote || (loading ? "Loading history..." : repoPath || "Ready"),
+    syncNote ||
+      (loading
+        ? "Loading history..."
+        : loadingMore
+          ? `Loading history... ${commits.length.toLocaleString()} commits so far`
+          : repoPath || "Ready"),
   );
 
   onMount(() => {
@@ -126,7 +145,49 @@
     }
   }
 
+  // First page size: enough to fill the screen many times over, small enough
+  // that git answers in well under 100 ms even in very large repositories.
+  const FIRST_PAGE = 1500;
+
+  /**
+   * Load refs and the commit graph of path. Resolves once the first page is
+   * shown; the rest of the history is appended in the background.
+   */
+  async function loadGraph(path: string): Promise<void> {
+    const seq = ++graphSeq;
+    const current = () => seq === graphSeq && path === repoPath;
+    // Ask for the rest right away: git walks it while the first page renders.
+    // If the history fits in the first page, this returns empty at once.
+    const restReq = GitService.GetCommitLog(path, FIRST_PAGE, 0);
+    restReq.catch(() => {}); // handled below; avoid an unhandled rejection if the first page fails
+    const [refs, firstText] = await Promise.all([
+      GitService.GetRefs(path),
+      GitService.GetCommitLog(path, 0, FIRST_PAGE),
+    ]);
+    if (!current()) return;
+    const first = parseCommitLog(firstText);
+    refsInfo = refs;
+    commits = first;
+    loadingMore = false;
+    if (first.length < FIRST_PAGE) return;
+
+    loadingMore = true;
+    restReq
+      .then((rest) => {
+        if (current()) commits = first.concat(parseCommitLog(rest));
+      })
+      .catch((err) => {
+        if (current()) error = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => {
+        if (seq === graphSeq) loadingMore = false;
+      });
+  }
+
   function resetView() {
+    graphSeq++;
+    refsInfo = null;
+    loadingMore = false;
     diffTabs = [];
     activeView = "history";
     commits = [];
@@ -205,13 +266,12 @@
     syncNote = "";
     error = "";
     try {
-      const [history, remoteList, status] = await Promise.all([
-        GitService.GetCommitHistory(targetPath, 0),
+      const [, remoteList, status] = await Promise.all([
+        loadGraph(targetPath),
         GitService.ListRemotes(targetPath),
         GitService.GetWorkingStatus(targetPath).catch(() => null),
       ]);
       if (seq !== loadSeq) return;
-      commits = history ?? [];
       work = status;
       remotes = remoteList ?? [];
       const defaultRemote = remotes.includes("origin") ? "origin" : (remotes[0] ?? "");
@@ -229,8 +289,7 @@
 
   // Rewording changes the hash of the commit and of every later one.
   async function afterReword(newHash: string) {
-    const path = repoPath;
-    commits = (await GitService.GetCommitHistory(path, 0)) ?? [];
+    await loadGraph(repoPath);
     diffTabs = diffTabs.filter((t) => t.source.kind !== "commit");
     activeView = diffTabs.some((t) => t.key === activeView) ? activeView : "history";
     selectedHash = newHash;
@@ -238,15 +297,14 @@
   }
 
   async function afterCommit() {
-    const path = repoPath;
-    commits = (await GitService.GetCommitHistory(path, 0)) ?? [];
+    await loadGraph(repoPath);
     await refreshWork();
     // Uncommitted diffs are obsolete once committed.
     diffTabs = diffTabs.filter((t) => t.source.kind !== "wip");
     activeView = diffTabs.some((t) => t.key === activeView) ? activeView : "history";
     // Show the commit that was just made.
     changesOpen = false;
-    selectedHash = commits[0]?.hash ?? "";
+    selectedHash = refsInfo?.head ?? "";
   }
 
   // Re-read uncommitted changes, e.g. after returning from an editor or terminal.
@@ -269,7 +327,7 @@
     try {
       const out = await GitService.PullRepo(repoPath, pullRemote);
       syncNote = out ? out.split("\n")[0] : "Pull completed";
-      commits = (await GitService.GetCommitHistory(repoPath, 0)) ?? [];
+      await loadGraph(repoPath);
       void refreshWork();
     } catch (err) {
       syncNote = "";
@@ -302,7 +360,7 @@
     try {
       const out = await GitService.PushRepo(repoPath, remote);
       syncNote = out ? out.split("\n")[0] : `Pushed to ${remote}`;
-      commits = (await GitService.GetCommitHistory(repoPath, 0)) ?? [];
+      await loadGraph(repoPath);
       void refreshWork();
     } catch (err) {
       syncNote = "";
@@ -393,8 +451,11 @@
         {/key}
       {/if}
       <div class="min-h-0 min-w-0 flex-1 {activeDiff ? 'hidden' : 'flex'}">
+    {#key repoPath}
     <CommitList
       {commits}
+      {refsByHash}
+      head={refsInfo?.head ?? ""}
       {work}
       {branch}
       {loading}
@@ -410,6 +471,7 @@
         selectedHash = hash;
       }}
     />
+    {/key}
       </div>
     </div>
     {#if changesOpen && repoPath}

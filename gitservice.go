@@ -29,10 +29,20 @@ func (s *GitService) GetOS() string {
 	return runtime.GOOS
 }
 
-// GetCommitHistory returns the commit history for the repository at or containing repoPath.
-// Pass limit <= 0 to fetch all reachable commits from HEAD.
-func (s *GitService) GetCommitHistory(repoPath string, limit int) ([]git.Commit, error) {
-	return git.GetCommitHistory(repoPath, limit)
+// GetCommitLog returns one page of the commit graph of all refs as packed
+// text; see git.GetCommitLog for the format. limit <= 0 means no limit.
+func (s *GitService) GetCommitLog(repoPath string, skip, limit int) (string, error) {
+	return git.GetCommitLog(repoPath, skip, limit)
+}
+
+// GetRefs returns HEAD, the current branch and all branches and tags.
+func (s *GitService) GetRefs(repoPath string) (git.RefsInfo, error) {
+	return git.GetRefs(repoPath)
+}
+
+// GetCommitMessage returns the full message of a commit.
+func (s *GitService) GetCommitMessage(repoPath, hash string) (string, error) {
+	return git.GetCommitMessage(repoPath, hash)
 }
 
 // GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.

@@ -1,25 +1,45 @@
 <script lang="ts">
-  import type { Commit, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
+  import type { Ref, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
+  import { layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
   import { relativeTime } from "../format";
   import IconCheck from "~icons/lucide/check";
   import IconPencil from "~icons/lucide/pencil";
+  import IconTag from "~icons/lucide/tag";
+  import IconCloud from "~icons/lucide/cloud";
   import IconFolderOpen from "~icons/lucide/folder-open";
 
   let {
     commits,
-    work,
+    refsByHash,
+    head,
     branch,
+    work,
     loading,
     error,
     onOpen,
     selected,
     onSelectWip,
     onSelectCommit,
-  }: { commits: Commit[]; work: WorkingStatus | null; branch: string; loading: boolean; error: string; onOpen: () => void;
+  }: {
+    commits: GraphCommit[];
+    refsByHash: Map<string, Ref[]>;
+    head: string;
+    branch: string;
+    work: WorkingStatus | null;
+    loading: boolean;
+    error: string;
+    onOpen: () => void;
     selected: string;
     onSelectWip: () => void;
     onSelectCommit: (hash: string) => void;
   } = $props();
+
+  const ROW_H = 48;
+  const OVERSCAN = 10;
+  const LANE_W = 14;
+  const MAX_LANES = 24;
+  const NODE_R = 5;
+  const PALETTE = ["#3aa0d8", "#e5534b", "#57ab5a", "#d29922", "#b083f0", "#39c5cf", "#f47067", "#e275ad", "#3aa0d8"];
 
   const WIP = "wip";
   const hasWork = $derived((work?.total ?? 0) > 0);
@@ -32,12 +52,76 @@
       .filter(Boolean)
       .join(" · "),
   );
+
+  // Uncommitted changes are laid out as a pseudo commit on top of HEAD.
+  const showWip = $derived(hasWork && !!head);
+  const rows = $derived<GraphCommit[]>(
+    showWip ? [{ hash: WIP, parents: [head], time: 0, author: "", subject: "" }, ...commits] : commits,
+  );
+  const layout = $derived(layoutGraph(rows, showWip));
+
+  const laneX = (l: number) => 5 + LANE_W / 2 + Math.min(l, MAX_LANES - 1) * LANE_W;
+
+  // Virtual scrolling: only rows in (and near) the viewport are rendered.
+  let scrollTop = $state(0);
+  let viewH = $state(0);
+  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
+  const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN));
+  const visible = $derived(Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k));
+
+  // The graph column fits the lanes in use around the viewport, not the widest
+  // point of the whole history; steps of 4 lanes keep it from jittering.
+  const lanesShown = $derived.by(() => {
+    const { lane, edgeStart, edges } = layout;
+    let max = 0;
+    for (let r = start; r < end; r++) if (lane[r] > max) max = lane[r];
+    for (let i = edgeStart[start] * 3; i < edgeStart[Math.min(end + 1, rows.length + 1)] * 3; i += 3) {
+      if (edges[i] > max) max = edges[i];
+      if (edges[i + 1] > max) max = edges[i + 1];
+    }
+    return Math.min(MAX_LANES, Math.ceil((max + 1) / 4) * 4);
+  });
+  const graphW = $derived(lanesShown * LANE_W + 10);
+
+  type Seg = { d: string; color: number };
+  /** Lines from the previous row's center to this row's center (plus, on the last row, down to its bottom). */
+  function segments(r: number): Seg[] {
+    const out: Seg[] = [];
+    const add = (from: number, to: number, color: number, y0: number, y1: number) => {
+      if (from >= MAX_LANES && to >= MAX_LANES) return;
+      const a = laneX(from);
+      const b = laneX(to);
+      const ym = (y0 + y1) / 2;
+      out.push({ d: a === b ? `M${a} ${y0}V${y1}` : `M${a} ${y0}C${a} ${ym} ${b} ${ym} ${b} ${y1}`, color });
+    };
+    const { edgeStart, edges } = layout;
+    for (let e = edgeStart[r]; e < edgeStart[r + 1]; e++) {
+      add(edges[e * 3], edges[e * 3 + 1], edges[e * 3 + 2], -ROW_H / 2, ROW_H / 2);
+    }
+    if (r === rows.length - 1) {
+      // Lines toward parents that are not loaded (yet) run off the bottom.
+      for (let e = edgeStart[r + 1]; e < edgeStart[r + 2]; e++) {
+        add(edges[e * 3], edges[e * 3 + 1], edges[e * 3 + 2], ROW_H / 2, ROW_H);
+      }
+    }
+    return out;
+  }
+
+  const kindOrder: Record<string, number> = { branch: 0, tag: 1, remote: 2 };
+  function badges(hash: string): Ref[] {
+    const refs = refsByHash.get(hash);
+    if (!refs) return [];
+    return [...refs].sort((a, b) => {
+      const cur = Number(b.kind === "branch" && b.name === branch) - Number(a.kind === "branch" && a.name === branch);
+      return cur || kindOrder[a.kind] - kindOrder[b.kind] || a.name.localeCompare(b.name);
+    });
+  }
 </script>
 
 <section class="@container flex min-w-0 flex-1 flex-col bg-app-bg">
   <div class="flex h-8 shrink-0 items-center border-b border-app-border font-mono text-[11px] tracking-wide text-app-muted">
     <div class="w-44 @max-2xl:w-28 shrink-0 border-r border-app-border px-3">BRANCH / TAG</div>
-    <div class="w-28 @max-2xl:w-12 shrink-0 border-r border-app-border px-3">GRAPH</div>
+    <div class="shrink-0 truncate border-r border-app-border px-2" style="width: {Math.max(graphW, 56)}px">GRAPH</div>
     <div class="flex-1 px-3">COMMIT MESSAGE / AUTHOR</div>
     <div class="w-32 shrink-0 @max-xl:hidden px-3">DATE</div>
   </div>
@@ -46,7 +130,7 @@
     <div class="m-3 rounded border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>
   {/if}
 
-  {#if commits.length === 0 && !hasWork && !loading && !error}
+  {#if rows.length === 0 && !loading && !error}
     <div class="flex flex-1 flex-col items-center justify-center gap-3 text-app-muted">
       <IconFolderOpen class="size-10" />
       <p class="text-sm">Open a Git repository to get started</p>
@@ -55,57 +139,112 @@
       </button>
     </div>
   {:else}
-    <div class="flex-1 overflow-y-auto">
-      {#if hasWork}
-        <!-- Uncommitted changes sit above the newest commit, like a branch tip. -->
-        <button
-          class="flex h-12 w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === WIP ? 'bg-app-accent/15' : ''}"
-          onclick={() => {
-            onSelectWip();
-          }}
-        >
-          <div class="w-44 @max-2xl:w-28 shrink-0 px-2">
-            <span class="inline-flex items-center gap-1 rounded border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
-              <IconPencil class="size-3" />WIP
-            </span>
-          </div>
-          <div class="relative flex w-28 @max-2xl:w-12 shrink-0 justify-center self-stretch">
-            <span class="absolute top-1/2 bottom-0 w-px border-l border-dashed border-app-accent"></span>
-            <span class="z-10 my-auto size-2.5 rounded-full border-2 border-dashed border-app-accent bg-app-bg"></span>
-          </div>
-          <div class="min-w-0 flex-1 border-l-2 border-dashed border-app-accent/60 px-3">
-            <div class="truncate text-app-muted italic">
-              {work?.total} uncommitted {work?.total === 1 ? "change" : "changes"}
-            </div>
-            <div class="truncate text-xs text-app-muted">{workSummary}</div>
-          </div>
-          <div class="w-32 shrink-0 @max-xl:hidden px-3 text-xs text-app-muted">now</div>
-        </button>
-      {/if}
-      {#each commits as c, i (c.hash)}
-        <button
-          class="flex h-12 w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === c.hash ? 'bg-app-accent/15' : ''}"
-          onclick={() => {
-            onSelectCommit(c.hash);
-          }}
-        >
-          <div class="w-44 @max-2xl:w-28 shrink-0 px-2">
-            {#if i === 0 && branch}
-              <span class="inline-flex items-center gap-1 rounded bg-app-accent/80 px-2 py-0.5 text-xs font-medium text-white">
-                <IconCheck class="size-3" />{branch}
-              </span>
-            {/if}
-          </div>
-          <div class="flex w-28 @max-2xl:w-12 shrink-0 justify-center">
-            <span class="size-2.5 rounded-full bg-app-accent"></span>
-          </div>
-          <div class="min-w-0 flex-1 border-l-2 border-app-accent/60 px-3">
-            <div class="truncate text-app-text">{c.subject}</div>
-            <div class="truncate text-xs text-app-muted">{c.authorName}</div>
-          </div>
-          <div class="w-32 shrink-0 @max-xl:hidden px-3 text-xs text-app-muted">{relativeTime(c.authorDate)}</div>
-        </button>
-      {/each}
+    <div
+      class="min-h-0 flex-1 overflow-y-auto"
+      bind:clientHeight={viewH}
+      onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+    >
+      <div class="relative" style="height: {rows.length * ROW_H}px">
+        <div class="absolute inset-x-0" style="top: {start * ROW_H}px">
+          {#each visible as r (rows[r].hash)}
+            {@const c = rows[r]}
+            {@const isWip = c.hash === WIP}
+            {@const color = PALETTE[layout.color[r]]}
+            {@const refs = isWip ? [] : badges(c.hash)}
+            <button
+              class="flex w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === c.hash
+                ? 'bg-app-accent/15'
+                : ''}"
+              style="height: {ROW_H}px"
+              onclick={() => (isWip ? onSelectWip() : onSelectCommit(c.hash))}
+            >
+              <div class="flex w-44 @max-2xl:w-28 shrink-0 items-center gap-1 overflow-hidden px-2">
+                {#if isWip}
+                  <span class="inline-flex items-center gap-1 rounded border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
+                    <IconPencil class="size-3" />WIP
+                  </span>
+                {:else if refs.length > 0}
+                  {@const ref = refs[0]}
+                  <span
+                    class="inline-flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 text-xs font-medium {ref.kind === 'branch'
+                      ? 'text-white'
+                      : 'border'}"
+                    style={ref.kind === "branch"
+                      ? `background: ${color}cc`
+                      : ref.kind === "tag"
+                        ? "border-color: #d2992288; color: #d29922"
+                        : `border-color: ${color}88; color: ${color}`}
+                    title={refs.map((x) => x.name).join("\n")}
+                  >
+                    {#if ref.kind === "branch" && ref.name === branch && c.hash === head}
+                      <IconCheck class="size-3 shrink-0" />
+                    {:else if ref.kind === "tag"}
+                      <IconTag class="size-3 shrink-0" />
+                    {:else if ref.kind === "remote"}
+                      <IconCloud class="size-3 shrink-0" />
+                    {/if}
+                    <span class="truncate">{ref.name}</span>
+                  </span>
+                  {#if refs.length > 1}
+                    <span class="shrink-0 text-[11px] text-app-muted" title={refs.map((x) => x.name).join("\n")}>
+                      +{refs.length - 1}
+                    </span>
+                  {/if}
+                {/if}
+              </div>
+
+              <div class="relative h-full shrink-0" style="width: {Math.max(graphW, 56)}px">
+                <svg class="absolute top-0 left-0 overflow-visible" width={graphW} height={ROW_H} aria-hidden="true">
+                  {#each segments(r) as seg, k (k)}
+                    <path
+                      d={seg.d}
+                      fill="none"
+                      stroke={PALETTE[seg.color]}
+                      stroke-width="2"
+                      stroke-dasharray={seg.color === WIP_COLOR ? "3 3" : undefined}
+                    />
+                  {/each}
+                  {#if isWip}
+                    <circle
+                      cx={laneX(layout.lane[r])}
+                      cy={ROW_H / 2}
+                      r={NODE_R}
+                      fill="var(--color-app-bg)"
+                      stroke={PALETTE[WIP_COLOR]}
+                      stroke-width="2"
+                      stroke-dasharray="2 2"
+                    />
+                  {:else}
+                    <circle
+                      cx={laneX(layout.lane[r])}
+                      cy={ROW_H / 2}
+                      r={c.parents.length > 1 ? NODE_R - 1.5 : NODE_R}
+                      fill={color}
+                      stroke={c.hash === head ? "var(--color-app-text)" : "var(--color-app-bg)"}
+                      stroke-width={c.hash === head ? 2 : 1.5}
+                    />
+                  {/if}
+                </svg>
+              </div>
+
+              <div class="min-w-0 flex-1 border-l-2 px-3 {isWip ? 'border-dashed' : ''}" style="border-color: {color}99">
+                {#if isWip}
+                  <div class="truncate text-app-muted italic">
+                    {work?.total} uncommitted {work?.total === 1 ? "change" : "changes"}
+                  </div>
+                  <div class="truncate text-xs text-app-muted">{workSummary}</div>
+                {:else}
+                  <div class="truncate text-app-text">{c.subject}</div>
+                  <div class="truncate text-xs text-app-muted">{c.author}</div>
+                {/if}
+              </div>
+              <div class="w-32 shrink-0 @max-xl:hidden px-3 text-xs text-app-muted">
+                {isWip ? "now" : relativeTime(c.time)}
+              </div>
+            </button>
+          {/each}
+        </div>
+      </div>
     </div>
   {/if}
 </section>
