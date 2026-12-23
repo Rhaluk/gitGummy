@@ -23,6 +23,13 @@ export function AddRecentRepo(repoPath: string): $CancellablePromise<string[] | 
 }
 
 /**
+ * AddRemote adds a remote and fetches it.
+ */
+export function AddRemote(repoPath: string, name: string, url: string): $CancellablePromise<void> {
+    return $Call.ByID(2602220066, repoPath, name, url);
+}
+
+/**
  * ClearRecentRepos clears all saved recent repositories and refreshes the macOS menu if present.
  */
 export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
@@ -42,6 +49,34 @@ export function CommitAll(repoPath: string, summary: string, description: string
  */
 export function CreateBranch(repoPath: string, name: string, start: string, checkout: boolean): $CancellablePromise<void> {
     return $Call.ByID(301706189, repoPath, name, start, checkout);
+}
+
+/**
+ * CreateTag tags target ("" for HEAD); a message makes it an annotated tag.
+ */
+export function CreateTag(repoPath: string, name: string, target: string, message: string): $CancellablePromise<void> {
+    return $Call.ByID(2405478571, repoPath, name, target, message);
+}
+
+/**
+ * DeleteBranch deletes a local branch; force deletes it even if unmerged.
+ */
+export function DeleteBranch(repoPath: string, name: string, force: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1821812546, repoPath, name, force);
+}
+
+/**
+ * DeleteTag deletes a local tag.
+ */
+export function DeleteTag(repoPath: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(436388354, repoPath, name);
+}
+
+/**
+ * FetchRemote fetches a remote, pruning branches deleted there.
+ */
+export function FetchRemote(repoPath: string, name: string): $CancellablePromise<string> {
+    return $Call.ByID(742408313, repoPath, name);
 }
 
 /**
@@ -99,6 +134,13 @@ export function GetRecentRepos(): $CancellablePromise<string[] | null> {
  */
 export function GetRefs(repoPath: string): $CancellablePromise<git$0.RefsInfo> {
     return $Call.ByID(1310663585, repoPath);
+}
+
+/**
+ * GetRemotes returns the configured remotes with their URLs.
+ */
+export function GetRemotes(repoPath: string): $CancellablePromise<git$0.Remote[] | null> {
+    return $Call.ByID(1391358194, repoPath);
 }
 
 /**
@@ -177,6 +219,13 @@ export function PullRepo(repoPath: string, remote: string): $CancellablePromise<
  */
 export function PushRepo(repoPath: string, remote: string): $CancellablePromise<string> {
     return $Call.ByID(2036249941, repoPath, remote);
+}
+
+/**
+ * RemoveRemote deletes a remote and its remote-tracking branches.
+ */
+export function RemoveRemote(repoPath: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(2331660635, repoPath, name);
 }
 
 /**

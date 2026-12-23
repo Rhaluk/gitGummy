@@ -6,6 +6,7 @@ export type {
     FileChange,
     Ref,
     RefsInfo,
+    Remote,
     RewordInfo,
     StashEntry,
     WorkingStatus,

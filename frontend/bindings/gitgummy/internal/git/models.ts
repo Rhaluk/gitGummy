@@ -63,6 +63,14 @@ export interface RefsInfo {
 }
 
 /**
+ * Remote is a configured remote and the URL it fetches from.
+ */
+export interface Remote {
+    "name": string;
+    "url": string;
+}
+
+/**
  * RewordInfo tells the UI what editing a commit message would involve.
  */
 export interface RewordInfo {

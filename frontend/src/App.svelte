@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitService } from "../bindings/gitgummy";
-  import type { Ref, RefsInfo, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
+  import type { Ref, RefsInfo, Remote, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
   import { parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
   import TitleBar from "./lib/layout/TitleBar.svelte";
@@ -54,6 +54,7 @@
   let selectedStash = $state("");
   let stashes = $state.raw<StashEntry[]>([]);
   let worktrees = $state.raw<Worktree[]>([]);
+  let remoteInfos = $state.raw<Remote[]>([]);
   const selectedStashEntry = $derived(stashes.find((s) => s.hash === selectedStash));
   // File diffs open as tabs next to the History view.
   type DiffTab = { key: string; title: string; source: DiffSource };
@@ -196,6 +197,17 @@
     // If the history fits in the first page, this returns empty at once.
     const restReq = GitService.GetCommitLog(path, FIRST_PAGE, 0);
     restReq.catch(() => {}); // handled below; avoid an unhandled rejection if the first page fails
+    GitService.GetRemotes(path)
+      .then((list) => {
+        if (!current()) return;
+        remoteInfos = list ?? [];
+        // Keep the toolbar's remotes in step when remotes are added or removed.
+        remotes = remoteInfos.map((r) => r.name);
+        const fallback = remotes.includes("origin") ? "origin" : (remotes[0] ?? "");
+        if (!remotes.includes(pullRemote)) pullRemote = fallback;
+        if (!remotes.includes(pushRemote)) pushRemote = fallback;
+      })
+      .catch(() => {});
     GitService.ListWorktrees(path)
       .then((list) => {
         if (current()) worktrees = list ?? [];
@@ -237,6 +249,7 @@
 
   function resetView() {
     graphSeq++;
+    remoteInfos = [];
     stashes = [];
     worktrees = [];
     selectedStash = "";
@@ -470,6 +483,74 @@
     }
   }
 
+  // ---- Sidebar: branches, remotes and tags. ----
+  const sidebarTarget = $derived(branchStart ? branchStart.slice(0, 7) : branch || "HEAD");
+
+  function jumpTo(hash: string) {
+    changesOpen = false;
+    selectedStash = "";
+    selectedHash = hash;
+    activeView = "history";
+    commitList?.revealCommit(hash);
+  }
+
+  function createBranchHere(name: string) {
+    return handleBranch(name, true);
+  }
+
+  async function deleteBranch(name: string, force: boolean): Promise<string> {
+    let message = "";
+    await runAction(`Deleting ${name}...`, async () => {
+      try {
+        await GitService.DeleteBranch(repoPath, name, force);
+      } catch (err) {
+        message = err instanceof Error ? err.message : String(err);
+        if (message.includes("not fully merged")) {
+          message = `${name} has commits that are not merged anywhere else. Click delete again to force it.`;
+        }
+        throw new Error(message);
+      }
+      return `Deleted ${name}`;
+    });
+    return message;
+  }
+
+  function addRemote(name: string, url: string) {
+    return runAction(`Adding ${name} and fetching...`, async () => {
+      await GitService.AddRemote(repoPath, name, url);
+      return `Added and fetched ${name}`;
+    });
+  }
+
+  function removeRemote(name: string) {
+    return runAction(`Removing ${name}...`, async () => {
+      await GitService.RemoveRemote(repoPath, name);
+      return `Removed ${name}`;
+    });
+  }
+
+  function fetchRemote(name: string) {
+    return runAction(`Fetching ${name}...`, async () => {
+      await GitService.FetchRemote(repoPath, name);
+      return `Fetched ${name}`;
+    });
+  }
+
+  function createTag(name: string, message: string) {
+    const target = branchStart;
+    return runAction(`Tagging ${name}...`, async () => {
+      await GitService.CreateTag(repoPath, name, target, message);
+      return `Created tag ${name}`;
+    });
+  }
+
+  function deleteTag(name: string) {
+    return runAction(`Deleting tag ${name}...`, async () => {
+      await GitService.DeleteTag(repoPath, name);
+      return `Deleted tag ${name}`;
+    });
+  }
+
   function stashAction(kind: "apply" | "pop" | "drop", hash: string) {
     const st = stashes.find((s) => s.hash === hash);
     const name = st?.ref ?? "stash";
@@ -581,7 +662,28 @@
     onOpenBranchTab={openBranchTab}
   />
   <div class="flex min-h-0 flex-1">
-    <Sidebar {branch} {stashes} {selectedStash} onSelectStash={selectStash} />
+    <Sidebar
+      {repoPath}
+      {branch}
+      refs={refsInfo?.refs ?? []}
+      remotes={remoteInfos}
+      {worktrees}
+      {stashes}
+      {selectedStash}
+      tagTarget={sidebarTarget}
+      busy={syncing}
+      onSelectStash={selectStash}
+      onJump={jumpTo}
+      onSwitch={switchBranch}
+      onOpenTab={openBranchTab}
+      onCreateBranch={createBranchHere}
+      onDeleteBranch={deleteBranch}
+      onAddRemote={addRemote}
+      onRemoveRemote={removeRemote}
+      onFetchRemote={fetchRemote}
+      onCreateTag={createTag}
+      onDeleteTag={deleteTag}
+    />
     <div class="flex min-w-0 flex-1 flex-col">
       {#if diffTabs.length > 0}
         <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">

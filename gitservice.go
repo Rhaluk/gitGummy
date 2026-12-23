@@ -138,6 +138,41 @@ func (s *GitService) OpenBranchWorktree(repoPath, name string, remote bool) (str
 	return git.OpenBranchWorktree(repoPath, name, remote)
 }
 
+// GetRemotes returns the configured remotes with their URLs.
+func (s *GitService) GetRemotes(repoPath string) ([]git.Remote, error) {
+	return git.GetRemotes(repoPath)
+}
+
+// AddRemote adds a remote and fetches it.
+func (s *GitService) AddRemote(repoPath, name, url string) error {
+	return git.AddRemote(repoPath, name, url)
+}
+
+// RemoveRemote deletes a remote and its remote-tracking branches.
+func (s *GitService) RemoveRemote(repoPath, name string) error {
+	return git.RemoveRemote(repoPath, name)
+}
+
+// FetchRemote fetches a remote, pruning branches deleted there.
+func (s *GitService) FetchRemote(repoPath, name string) (string, error) {
+	return git.FetchRemote(repoPath, name)
+}
+
+// DeleteBranch deletes a local branch; force deletes it even if unmerged.
+func (s *GitService) DeleteBranch(repoPath, name string, force bool) error {
+	return git.DeleteBranch(repoPath, name, force)
+}
+
+// CreateTag tags target ("" for HEAD); a message makes it an annotated tag.
+func (s *GitService) CreateTag(repoPath, name, target, message string) error {
+	return git.CreateTag(repoPath, name, target, message)
+}
+
+// DeleteTag deletes a local tag.
+func (s *GitService) DeleteTag(repoPath, name string) error {
+	return git.DeleteTag(repoPath, name)
+}
+
 // ListRemotes returns the configured remote names for the repository at repoPath.
 func (s *GitService) ListRemotes(repoPath string) ([]string, error) {
 	return git.ListRemotes(repoPath)

@@ -92,6 +92,13 @@
   let landed = false; // whether `current` has been selected yet
   let searchInput: HTMLInputElement | undefined = $state();
 
+  /** Scroll a commit into view (e.g. picked from the sidebar). */
+  export async function revealCommit(hash: string) {
+    await tick();
+    const i = commits.findIndex((c) => c.hash === hash);
+    if (i !== -1) scrollToRow(i + (showWip ? 1 : 0));
+  }
+
   /** Open the search bar (toolbar button, Cmd/Ctrl+F) or refocus it. */
   export async function openSearch() {
     searchOpen = true;
