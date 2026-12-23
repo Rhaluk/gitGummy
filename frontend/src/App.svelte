@@ -135,6 +135,23 @@
     else terminals = [...terminals, { tabId: activeId, dir: repoPath, shown: true }];
   }
 
+  let commitList: ReturnType<typeof CommitList> | undefined = $state();
+
+  function openSearch() {
+    if (!repoPath) return;
+    activeView = "history"; // search lives in the History view
+    void commitList?.openSearch();
+  }
+
+  function onGlobalKey(e: KeyboardEvent) {
+    // Cmd+F (Ctrl+F elsewhere); leave it to the terminal when it has focus.
+    if (e.key.toLowerCase() === "f" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return;
+      e.preventDefault();
+      openSearch();
+    }
+  }
+
   function closeTerminal() {
     terminals = terminals.filter((t) => t.tabId !== activeId);
   }
@@ -485,7 +502,7 @@
   }
 </script>
 
-<svelte:window onfocus={refreshWork} />
+<svelte:window onfocus={refreshWork} onkeydown={onGlobalKey} />
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar
@@ -518,6 +535,7 @@
     onBranch={handleBranch}
     onStash={handleStash}
     onPop={handlePop}
+    onSearch={openSearch}
   />
   <div class="flex min-h-0 flex-1">
     <Sidebar {branch} {stashes} {selectedStash} onSelectStash={selectStash} />
@@ -555,6 +573,7 @@
       <div class="min-h-0 min-w-0 flex-1 {activeDiff ? 'hidden' : 'flex'}">
     {#key repoPath}
     <CommitList
+      bind:this={commitList}
       {commits}
       {refsByHash}
       head={refsInfo?.head ?? ""}

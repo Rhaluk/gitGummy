@@ -2,6 +2,12 @@
   import type { Ref, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
   import { layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
   import { relativeTime } from "../format";
+  import { buildSearchIndex, findMatches, highlight } from "../search";
+  import { tick, untrack } from "svelte";
+  import IconSearch from "~icons/lucide/search";
+  import IconUp from "~icons/lucide/chevron-up";
+  import IconDown from "~icons/lucide/chevron-down";
+  import IconX from "~icons/lucide/x";
   import IconCheck from "~icons/lucide/check";
   import IconPencil from "~icons/lucide/pencil";
   import IconTag from "~icons/lucide/tag";
@@ -68,6 +74,98 @@
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
   const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN));
   const visible = $derived(Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k));
+  let scroller: HTMLDivElement | undefined = $state();
+
+  function scrollToRow(r: number) {
+    if (!scroller) return;
+    const top = r * ROW_H;
+    // Leave the row where it is if it is already comfortably in view.
+    if (top >= scroller.scrollTop + ROW_H && top + 2 * ROW_H <= scroller.scrollTop + viewH) return;
+    scroller.scrollTop = Math.max(0, top - viewH / 2 + ROW_H / 2);
+  }
+
+  // ---- Search: subject, author and hash of every loaded commit. ----
+  let searchOpen = $state(false);
+  let query = $state("");
+  let activeQuery = $state(""); // query after a short pause in typing
+  let current = $state(-1); // position in `matches` of the highlighted result
+  let landed = false; // whether `current` has been selected yet
+  let searchInput: HTMLInputElement | undefined = $state();
+
+  /** Open the search bar (toolbar button, Cmd/Ctrl+F) or refocus it. */
+  export async function openSearch() {
+    searchOpen = true;
+    await tick();
+    searchInput?.focus();
+    searchInput?.select();
+  }
+
+  function closeSearch() {
+    searchOpen = false;
+    landed = false;
+    query = "";
+    activeQuery = "";
+    current = -1;
+  }
+
+  $effect(() => {
+    const q = query;
+    const t = setTimeout(() => (activeQuery = q.trim()), 60);
+    return () => clearTimeout(t);
+  });
+
+  // Built once per loaded history while search is open (~20 ms for 100k commits).
+  const index = $derived(searchOpen ? buildSearchIndex(commits) : null);
+  const matches = $derived(index && activeQuery ? findMatches(index, activeQuery) : null);
+  const isMatch = $derived.by(() => {
+    if (!matches) return null;
+    const mask = new Uint8Array(commits.length);
+    for (const i of matches) mask[i] = 1;
+    return mask;
+  });
+  const wipOffset = $derived(showWip ? 1 : 0);
+
+  // A new query shows its first result without selecting it.
+  $effect(() => {
+    const m = matches;
+    untrack(() => {
+      current = m && m.length > 0 ? 0 : -1;
+      landed = false;
+      if (current === 0) scrollToRow(m![0] + wipOffset);
+    });
+  });
+
+  /** Step through results; the result reached is selected, opening its details. */
+  function step(dir: 1 | -1) {
+    if (!matches || matches.length === 0) return;
+    // The first step after a new query selects the result already shown.
+    if (landed || current < 0) current = (current + dir + matches.length) % matches.length;
+    landed = true;
+    const i = matches[current];
+    scrollToRow(i + wipOffset);
+    onSelectCommit(commits[i].hash);
+  }
+
+  function onSearchKey(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeSearch();
+    } else if (e.key === "Tab" && matches && matches.length > 0) {
+      // Tab steps through results like Enter; with no results it moves focus as usual.
+      e.preventDefault();
+      step(e.shiftKey ? -1 : 1);
+    } else if (e.key === "Enter" || e.key === "ArrowDown") {
+      e.preventDefault();
+      if (query.trim() !== activeQuery) {
+        // Typed faster than the pause: search now, then land on the first result.
+        activeQuery = query.trim();
+        void tick().then(() => step(1));
+      } else step(e.shiftKey ? -1 : 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      step(-1);
+    }
+  }
 
   // The graph column fits the lanes in use around the viewport, not the widest
   // point of the whole history; steps of 4 lanes keep it from jittering.
@@ -126,6 +224,47 @@
     <div class="w-32 shrink-0 @max-xl:hidden px-3">DATE</div>
   </div>
 
+  {#if searchOpen}
+    <div class="flex h-9 shrink-0 items-center gap-2 border-b border-app-border bg-app-panel px-3">
+      <IconSearch class="size-3.5 shrink-0 text-app-muted" />
+      <input
+        bind:this={searchInput}
+        bind:value={query}
+        onkeydown={onSearchKey}
+        class="min-w-0 flex-1 bg-transparent text-sm text-app-text outline-none placeholder:text-app-muted"
+        placeholder="Search commits: message, author or hash"
+        spellcheck="false"
+        autocomplete="off"
+      />
+      <span class="shrink-0 text-xs text-app-muted tabular-nums">
+        {#if matches}
+          {matches.length === 0
+            ? "No results"
+            : `${(current + 1).toLocaleString()} of ${matches.length.toLocaleString()}`}
+        {/if}
+      </span>
+      <button
+        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+        title="Previous (Shift+Enter or Shift+Tab)"
+        disabled={!matches?.length}
+        onclick={() => step(-1)}
+      >
+        <IconUp class="size-3.5" />
+      </button>
+      <button
+        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+        title="Next (Enter or Tab)"
+        disabled={!matches?.length}
+        onclick={() => step(1)}
+      >
+        <IconDown class="size-3.5" />
+      </button>
+      <button class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close (Esc)" onclick={closeSearch}>
+        <IconX class="size-3.5" />
+      </button>
+    </div>
+  {/if}
+
   {#if error}
     <div class="m-3 rounded border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>
   {/if}
@@ -141,6 +280,7 @@
   {:else}
     <div
       class="min-h-0 flex-1 overflow-y-auto"
+      bind:this={scroller}
       bind:clientHeight={viewH}
       onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
     >
@@ -151,14 +291,18 @@
             {@const isWip = c.hash === WIP}
             {@const color = PALETTE[layout.color[r]]}
             {@const refs = isWip ? [] : badges(c.hash)}
+            {@const ci = r - wipOffset}
+            {@const dimmed = isMatch !== null && (isWip || isMatch[ci] === 0)}
+            {@const isCurrent = matches !== null && current >= 0 && matches[current] === ci && !isWip}
             <button
               class="flex w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === c.hash
                 ? 'bg-app-accent/15'
-                : ''}"
+                : ''} {isCurrent ? 'outline outline-1 -outline-offset-1 outline-app-accent' : ''}"
               style="height: {ROW_H}px"
               onclick={() => (isWip ? onSelectWip() : onSelectCommit(c.hash))}
             >
-              <div class="flex w-44 @max-2xl:w-28 shrink-0 items-center gap-1 overflow-hidden px-2">
+              <!-- Non-matches fade their text only: fading the graph would break its lines. -->
+              <div class="flex w-44 @max-2xl:w-28 shrink-0 items-center gap-1 overflow-hidden px-2 {dimmed ? 'opacity-35' : ''}">
                 {#if isWip}
                   <span class="inline-flex items-center gap-1 rounded border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
                     <IconPencil class="size-3" />WIP
@@ -227,18 +371,21 @@
                 </svg>
               </div>
 
-              <div class="min-w-0 flex-1 border-l-2 px-3 {isWip ? 'border-dashed' : ''}" style="border-color: {color}99">
+              <div class="min-w-0 flex-1 border-l-2 px-3 {isWip ? 'border-dashed' : ''} {dimmed ? 'opacity-35' : ''}" style="border-color: {color}99">
                 {#if isWip}
                   <div class="truncate text-app-muted italic">
                     {work?.total} uncommitted {work?.total === 1 ? "change" : "changes"}
                   </div>
                   <div class="truncate text-xs text-app-muted">{workSummary}</div>
                 {:else}
-                  <div class="truncate text-app-text">{c.subject}</div>
+                  {@const hl = isMatch && !dimmed ? highlight(c.subject, activeQuery) : null}
+                  <div class="truncate text-app-text">
+                    {#if hl}{hl[0]}<mark class="rounded-sm bg-amber-400/30 text-app-text">{hl[1]}</mark>{hl[2]}{:else}{c.subject}{/if}
+                  </div>
                   <div class="truncate text-xs text-app-muted">{c.author}</div>
                 {/if}
               </div>
-              <div class="w-32 shrink-0 @max-xl:hidden px-3 text-xs text-app-muted">
+              <div class="w-32 shrink-0 @max-xl:hidden px-3 text-xs text-app-muted {dimmed ? 'opacity-35' : ''}">
                 {isWip ? "now" : relativeTime(c.time)}
               </div>
             </button>

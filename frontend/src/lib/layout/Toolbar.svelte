@@ -32,6 +32,7 @@
     onBranch,
     onStash,
     onPop,
+    onSearch,
   }: {
     repoName: string;
     branch: string;
@@ -51,6 +52,7 @@
     onBranch: (name: string, checkout: boolean) => Promise<boolean>;
     onStash: () => void;
     onPop: () => void;
+    onSearch: () => void;
   } = $props();
 
   let branchName = $state("");
@@ -252,5 +254,11 @@
     {@render actionButton({ label: "Terminal", icon: IconTerminal, disabled: !repoName, onclick: onTerminal })}
   </div>
 
-  {@render actionButton({ label: "Search", icon: IconSearch })}
+  {@render actionButton({
+    label: "Search",
+    icon: IconSearch,
+    disabled: !repoName,
+    title: "Search commits (⌘F)",
+    onclick: onSearch,
+  })}
 </div>
