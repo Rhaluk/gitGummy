@@ -16,9 +16,18 @@
     onClose: () => void;
   } = $props();
 
-  let files = $state<CommitFile[]>([]);
+  let files = $state.raw<CommitFile[]>([]);
   let filesError = $state("");
   let filesSeq = 0;
+
+  const ROW_H = 26;
+  const OVERSCAN = 15;
+  let scroller: HTMLDivElement | undefined = $state();
+  let scrollTop = $state(0);
+  let viewH = $state(0);
+  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
+  const end = $derived(Math.min(files.length, Math.ceil((scrollTop + (viewH || 600)) / ROW_H) + OVERSCAN));
+  const visibleFiles = $derived(files.slice(start, end));
 
   // The graph carries subjects only; the full message is loaded on demand.
   let message = $state("");
@@ -96,6 +105,8 @@
     const seq = ++filesSeq;
     files = [];
     filesError = "";
+    scrollTop = 0;
+    if (scroller) scroller.scrollTop = 0;
     GitService.GetCommitFiles(path, hash)
       .then((list) => {
         if (seq !== filesSeq) return;
@@ -213,25 +224,36 @@
   {#if filesError}
     <div class="p-3 text-sm text-red-300">{filesError}</div>
   {:else}
-    <div class="min-h-0 flex-1 overflow-y-auto py-1">
-      <div class="px-3 pt-1 pb-0.5 text-[11px] font-medium tracking-wide text-app-muted uppercase">
-        Files ({files.length})
+    <div class="shrink-0 px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide text-app-muted uppercase">
+      Files ({files.length.toLocaleString()})
+    </div>
+    <div
+      class="min-h-0 flex-1 overflow-y-auto pb-1"
+      bind:this={scroller}
+      bind:clientHeight={viewH}
+      onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+    >
+      <div class="relative" style="height: {files.length * ROW_H}px">
+        <div class="absolute inset-x-0" style="top: {start * ROW_H}px">
+          {#each visibleFiles as f (f.path)}
+            <button
+              class="flex w-full items-center gap-2 px-3 text-left text-xs hover:bg-app-hover {activeKey ===
+              `commit:${commit.hash}:${f.path}`
+                ? 'bg-app-accent/15'
+                : ''}"
+              style="height: {ROW_H}px"
+              title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
+              onclick={() => onOpenFile(f.path)}
+            >
+              <span class="w-3 shrink-0 text-center font-mono font-semibold {codeColor[f.status] ?? 'text-app-muted'}">
+                {f.status}
+              </span>
+              <span class="shrink-0 text-app-text">{baseName(f.path)}</span>
+              <span class="min-w-0 truncate text-app-muted">{dirName(f.path)}</span>
+            </button>
+          {/each}
+        </div>
       </div>
-      {#each files as f (f.path)}
-        <button
-          class="flex w-full items-center gap-2 px-3 py-1 text-left text-xs hover:bg-app-hover {activeKey === `commit:${commit.hash}:${f.path}`
-            ? 'bg-app-accent/15'
-            : ''}"
-          title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
-          onclick={() => onOpenFile(f.path)}
-        >
-          <span class="w-3 shrink-0 text-center font-mono font-semibold {codeColor[f.status] ?? 'text-app-muted'}">
-            {f.status}
-          </span>
-          <span class="shrink-0 text-app-text">{baseName(f.path)}</span>
-          <span class="min-w-0 truncate text-app-muted">{dirName(f.path)}</span>
-        </button>
-      {/each}
     </div>
   {/if}
 </aside>

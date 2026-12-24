@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestGetWorkingStatus(t *testing.T) {
@@ -58,5 +59,19 @@ func TestGetWorkingStatus(t *testing.T) {
 	diff, err = GetFileDiff(dir, "d.txt", DiffStaged)
 	if err != nil || !strings.Contains(diff, "+++ b/d.txt") {
 		t.Fatalf("staged diff: %q, err %v", diff, err)
+	}
+
+	// Huge file diff (2 MB with multi-byte UTF-8) must stop streaming early at maxDiffBytes and stay valid UTF-8.
+	hugeLine := strings.Repeat("ğüşiöç-unity-yaml-line-0123456789-", 4) + "\n"
+	write("huge.unity", strings.Repeat(hugeLine, 15000))
+	hugeDiff, err := GetFileDiff(dir, "huge.unity", DiffUntracked)
+	if err != nil {
+		t.Fatalf("huge untracked diff failed: %v", err)
+	}
+	if !strings.HasSuffix(hugeDiff, "\n... diff truncated ...") {
+		t.Fatalf("expected truncated suffix on huge diff, len=%d", len(hugeDiff))
+	}
+	if !utf8.ValidString(hugeDiff) {
+		t.Fatalf("expected valid UTF-8 after truncation")
 	}
 }

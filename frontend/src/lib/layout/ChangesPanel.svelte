@@ -182,6 +182,51 @@
 
   const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
   const dirName = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+
+  type VirtualRow =
+    | { kind: "header"; id: string; title: string; count: number; actionLabel: string; action: () => void }
+    | { kind: "empty"; id: string }
+    | { kind: "file"; id: string; entry: Entry };
+
+  const ROW_H = 28;
+  const OVERSCAN = 15;
+  let scrollTop = $state(0);
+  let viewH = $state(0);
+
+  const virtualRows = $derived.by((): VirtualRow[] => {
+    const out: VirtualRow[] = [];
+    out.push({
+      kind: "header",
+      id: "hdr:unstaged",
+      title: "Unstaged",
+      count: unstagedList.length,
+      actionLabel: "Stage all",
+      action: stageAll,
+    });
+    if (unstagedList.length === 0) {
+      out.push({ kind: "empty", id: "empty:unstaged" });
+    } else {
+      for (const e of unstagedList) out.push({ kind: "file", id: `f:${e.area}:${e.path}`, entry: e });
+    }
+    out.push({
+      kind: "header",
+      id: "hdr:staged",
+      title: "Staged",
+      count: stagedList.length,
+      actionLabel: "Unstage all",
+      action: unstageAll,
+    });
+    if (stagedList.length === 0) {
+      out.push({ kind: "empty", id: "empty:staged" });
+    } else {
+      for (const e of stagedList) out.push({ kind: "file", id: `f:${e.area}:${e.path}`, entry: e });
+    }
+    return out;
+  });
+
+  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
+  const end = $derived(Math.min(virtualRows.length, Math.ceil((scrollTop + (viewH || 600)) / ROW_H) + OVERSCAN));
+  const visibleRows = $derived(virtualRows.slice(start, end));
 </script>
 
 <svelte:window
@@ -205,9 +250,12 @@
 
   {#snippet fileRow(e: Entry)}
     {@const key = `wip:${e.area}:${e.path}`}
-    <div class="group flex items-center pr-1.5 hover:bg-app-hover {activeKey === key ? 'bg-app-accent/15' : ''}">
+    <div
+      class="group flex items-center pr-1.5 hover:bg-app-hover {activeKey === key ? 'bg-app-accent/15' : ''}"
+      style="height: {ROW_H}px"
+    >
       <button
-        class="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-left text-xs"
+        class="flex h-full min-w-0 flex-1 items-center gap-2 pl-3 text-left text-xs"
         title={e.origPath ? `${e.origPath} → ${e.path}` : e.path}
         onclick={() => onOpenFile(e.path, e.area)}
         ondblclick={() => (e.area === "staged" ? unstage(e) : stage(e))}
@@ -229,36 +277,46 @@
     </div>
   {/snippet}
 
-  {#snippet group(title: string, list: Entry[], actionLabel: string, action: () => void)}
-    <div class="flex items-center justify-between px-3 pt-2 pb-1">
-      <span class="text-[11px] font-medium tracking-wide text-app-muted uppercase">{title} ({list.length})</span>
-      {#if list.length > 0}
-        <button
-          class="rounded px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-          disabled={staging || committing}
-          onclick={action}
-        >
-          {actionLabel}
-        </button>
-      {/if}
-    </div>
-    {#each list as e (e.area + e.path)}
-      {@render fileRow(e)}
-    {:else}
-      <div class="px-3 pb-1 text-[11px] text-app-muted/70">Nothing here</div>
-    {/each}
-  {/snippet}
-
   {#if !hasChanges}
     <div class="flex flex-1 items-center justify-center text-sm text-app-muted">Working tree clean</div>
   {:else}
-    <div class="min-h-0 flex-1 overflow-y-auto pb-1">
-      {@render group("Unstaged", unstagedList, "Stage all", stageAll)}
-      {@render group("Staged", stagedList, "Unstage all", unstageAll)}
-      {#if stageError}
-        <div class="px-3 py-1 text-xs break-words text-red-300">{stageError}</div>
-      {/if}
+    <div
+      class="min-h-0 flex-1 overflow-y-auto pb-1"
+      bind:clientHeight={viewH}
+      onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+    >
+      <div class="relative" style="height: {virtualRows.length * ROW_H}px">
+        <div class="absolute inset-x-0" style="top: {start * ROW_H}px">
+          {#each visibleRows as row (row.id)}
+            {#if row.kind === "header"}
+              <div class="flex items-center justify-between px-3" style="height: {ROW_H}px">
+                <span class="text-[11px] font-medium tracking-wide text-app-muted uppercase">
+                  {row.title} ({row.count.toLocaleString()})
+                </span>
+                {#if row.count > 0}
+                  <button
+                    class="rounded px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                    disabled={staging || committing}
+                    onclick={row.action}
+                  >
+                    {row.actionLabel}
+                  </button>
+                {/if}
+              </div>
+            {:else if row.kind === "empty"}
+              <div class="flex items-center px-3 text-[11px] text-app-muted/70" style="height: {ROW_H}px">
+                Nothing here
+              </div>
+            {:else}
+              {@render fileRow(row.entry)}
+            {/if}
+          {/each}
+        </div>
+      </div>
     </div>
+    {#if stageError}
+      <div class="shrink-0 border-t border-app-border px-3 py-1 text-xs break-words text-red-300">{stageError}</div>
+    {/if}
   {/if}
 
   {#if hasChanges}

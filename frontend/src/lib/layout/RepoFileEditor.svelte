@@ -713,6 +713,7 @@
   }
 
   const lineCount = $derived(Math.max(1, content.split("\n").length));
+  const lineNumbersText = $derived(Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"));
 </script>
 
 <div bind:this={rootEl} class="flex min-h-0 flex-1 flex-col bg-app-bg">
@@ -794,12 +795,8 @@
     <div
       bind:this={gutterEl}
       aria-hidden="true"
-      class="w-11 shrink-0 overflow-hidden border-r border-app-border/60 bg-app-panel/50 py-3 pr-2.5 text-right font-mono text-xs leading-6 text-app-muted/60 select-none"
-    >
-      {#each { length: lineCount } as _, idx}
-        <div>{idx + 1}</div>
-      {/each}
-    </div>
+      class="w-11 shrink-0 overflow-hidden border-r border-app-border/60 bg-app-panel/50 py-3 pr-2.5 text-right font-mono text-xs leading-6 whitespace-pre text-app-muted/60 select-none"
+    >{lineNumbersText}</div>
 
     <textarea
       bind:this={textareaEl}

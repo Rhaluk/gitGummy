@@ -27,7 +27,7 @@ func GetCommitFiles(repoPath, hash string) ([]CommitFile, error) {
 		return nil, err
 	}
 
-	out, err := runGitRaw(resolved, "diff-tree", "--no-commit-id", "--name-status", "-r", "-M", "--root", "-z", hash)
+	out, err := runGitRaw(resolved, "-c", "diff.renameLimit=400", "diff-tree", "--no-commit-id", "--name-status", "-r", "-M", "--root", "-z", hash)
 	if err != nil {
 		return nil, err
 	}
@@ -68,14 +68,7 @@ func GetCommitFileDiff(repoPath, hash, file string) (string, error) {
 	if err := checkRev(hash); err != nil {
 		return "", err
 	}
-	out, err := runGitRaw(resolved, "show", "--no-color", "--format=", "-M", hash, "--", file)
-	if err != nil {
-		return "", err
-	}
-	if len(out) > maxDiffBytes {
-		out = out[:maxDiffBytes] + "\n... diff truncated ..."
-	}
-	return out, nil
+	return runGitDiffCapped(resolved, false, "show", "--no-color", "--format=", "-M", hash, "--", file)
 }
 
 // Commit commits what is staged. With stageAll, every change (untracked files

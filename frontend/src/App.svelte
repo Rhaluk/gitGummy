@@ -35,7 +35,7 @@
   let refsInfo = $state.raw<RefsInfo | null>(null);
   let loadingMore = $state(false);
   let graphSeq = 0;
-  let work = $state<WorkingStatus | null>(null);
+  let work = $state.raw<WorkingStatus | null>(null);
   let remotes = $state<string[]>([]);
   let pullRemote = $state("");
   let pushRemote = $state("");
@@ -440,15 +440,31 @@
     }
   }
 
-  // Re-read uncommitted changes, e.g. after returning from an editor or terminal.
+  let workRefreshing = false;
+  let workRefreshQueued = false;
+
+  // Re-read uncommitted changes, coalescing overlapping calls so focus/save events
+  // never spawn concurrent `git status` processes on large repositories.
   async function refreshWork() {
     const path = repoPath;
     if (!path || loading) return;
+    if (workRefreshing) {
+      workRefreshQueued = true;
+      return;
+    }
+    workRefreshing = true;
     try {
-      const status = await GitService.GetWorkingStatus(path);
-      if (path === repoPath) work = status;
+      do {
+        workRefreshQueued = false;
+        const target = repoPath;
+        if (!target || loading) break;
+        const status = await GitService.GetWorkingStatus(target);
+        if (target === repoPath) work = status;
+      } while (workRefreshQueued);
     } catch {
       // Keep the last known status.
+    } finally {
+      workRefreshing = false;
     }
   }
 

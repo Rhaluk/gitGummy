@@ -2,11 +2,13 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"unicode/utf8"
 )
 
 // WorkingStatus summarizes uncommitted changes in a repository.
@@ -103,7 +105,7 @@ func GetFileDiff(repoPath, file, area string) (string, error) {
 	}
 
 	untracked := area == DiffUntracked
-	args := []string{"-C", resolved, "diff", "--no-color", "-M"}
+	args := []string{"diff", "--no-color", "-M"}
 	switch area {
 	case DiffUntracked:
 		args = append(args, "--no-index", "--", os.DevNull, file)
@@ -116,25 +118,73 @@ func GetFileDiff(repoPath, file, area string) (string, error) {
 		return "", fmt.Errorf("unknown diff area %q", area)
 	}
 
-	cmd := exec.Command("git", args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	return runGitDiffCapped(resolved, untracked, args...)
+}
+
+type cappedDiffWriter struct {
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
+	cancel    context.CancelFunc
+}
+
+func (w *cappedDiffWriter) Write(p []byte) (int, error) {
+	origLen := len(p)
+	if w.truncated {
+		return origLen, nil
+	}
+	rem := w.limit - w.buf.Len()
+	if len(p) <= rem {
+		_, _ = w.buf.Write(p)
+		return origLen, nil
+	}
+	if rem > 0 {
+		_, _ = w.buf.Write(p[:rem])
+	}
+	w.truncated = true
+	w.cancel()
+	return origLen, nil
+}
+
+// runGitDiffCapped runs a git diff/show command and stops reading (killing the
+// child git process immediately) as soon as stdout exceeds maxDiffBytes, so
+// multi-hundred-megabyte assets never buffer into memory.
+func runGitDiffCapped(dir string, allowExit1 bool, args ...string) (string, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	stdout := &cappedDiffWriter{limit: maxDiffBytes, cancel: cancel}
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
-	err = cmd.Run()
-	// `diff --no-index` exits 1 when the files differ.
+
+	err := cmd.Run()
+	if stdout.truncated {
+		raw := stdout.buf.Bytes()
+		// Cut cleanly at the last newline near the end (or drop trailing partial UTF-8 bytes).
+		if idx := bytes.LastIndexByte(raw, '\n'); idx > len(raw)-512 && idx > 0 {
+			raw = raw[:idx]
+		} else {
+			for len(raw) > 0 {
+				r, size := utf8.DecodeLastRune(raw)
+				if r != utf8.RuneError || size != 1 {
+					break
+				}
+				raw = raw[:len(raw)-1]
+			}
+		}
+		return string(raw) + "\n... diff truncated ...", nil
+	}
+
 	var exitErr *exec.ExitError
-	if err != nil && !(untracked && errors.As(err, &exitErr) && exitErr.ExitCode() == 1) {
+	if err != nil && !(allowExit1 && errors.As(err, &exitErr) && exitErr.ExitCode() == 1) {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return "", fmt.Errorf("%s", msg)
 		}
 		return "", fmt.Errorf("git diff failed: %w", err)
 	}
-
-	out := stdout.String()
-	if len(out) > maxDiffBytes {
-		out = out[:maxDiffBytes] + "\n... diff truncated ..."
-	}
-	return out, nil
+	return stdout.buf.String(), nil
 }
 
 func hasHead(dir string) bool {
