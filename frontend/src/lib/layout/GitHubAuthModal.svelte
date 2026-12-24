@@ -20,12 +20,13 @@
     onClose: () => void;
   } = $props();
 
-  let tab = $state<"device" | "token">("device");
+  let tab = $state<"browser" | "token">("browser");
   let clientId = $state("");
   let editingClientId = $state(false);
   let token = $state("");
   let busy = $state(false);
   let error = $state("");
+  let webAuthUrl = $state("");
   let challenge = $state<DeviceCodeChallenge | null>(null);
   let copied = $state(false);
 
@@ -39,11 +40,13 @@
     const off = Events.On("github:auth", (ev: { data: { status: AccountStatus; error: string } }) => {
       busy = false;
       if (ev.data.error) {
+        webAuthUrl = "";
         challenge = null;
         error = ev.data.error;
         return;
       }
       if (ev.data.status?.signedIn) {
+        webAuthUrl = "";
         challenge = null;
         onAuthenticated(ev.data.status);
       }
@@ -55,7 +58,7 @@
     };
   });
 
-  async function startDeviceFlow(e?: SubmitEvent) {
+  async function startBrowserAuth(e?: SubmitEvent) {
     e?.preventDefault();
     const cid = clientId.trim();
     if (!cid || busy) return;
@@ -63,11 +66,26 @@
     busy = true;
     error = "";
     try {
+      // Prefer code-free loopback + PKCE flow; fall back to Device Flow only if no Client Secret is configured.
+      try {
+        webAuthUrl = await GitHubService.StartWebAuth(cid);
+        challenge = null;
+        editingClientId = false;
+        return;
+      } catch (webErr) {
+        const msg = webErr instanceof Error ? webErr.message : String(webErr);
+        if (!msg.includes("Client Secret is not configured")) {
+          throw webErr;
+        }
+      }
+
       challenge = await GitHubService.StartDeviceAuth(cid);
+      webAuthUrl = "";
       editingClientId = false;
       copied = true;
       setTimeout(() => (copied = false), 2000);
     } catch (err) {
+      webAuthUrl = "";
       challenge = null;
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -75,8 +93,9 @@
     }
   }
 
-  function cancelPolling() {
+  function cancelPending() {
     void GitHubService.CancelDeviceAuth();
+    webAuthUrl = "";
     challenge = null;
     error = "";
   }
@@ -140,11 +159,11 @@
     <div class="flex border-b border-app-border bg-app-bg/50 text-xs">
       <button
         type="button"
-        class="flex flex-1 items-center justify-center gap-1.5 py-2 font-medium {tab === 'device'
+        class="flex flex-1 items-center justify-center gap-1.5 py-2 font-medium {tab === 'browser'
           ? 'border-b-2 border-app-accent text-app-text'
           : 'text-app-muted hover:text-app-text'}"
         onclick={() => {
-          tab = "device";
+          tab = "browser";
           error = "";
         }}
       >
@@ -157,7 +176,7 @@
           ? 'border-b-2 border-app-accent text-app-text'
           : 'text-app-muted hover:text-app-text'}"
         onclick={() => {
-          cancelPolling();
+          cancelPending();
           tab = "token";
           error = "";
         }}
@@ -174,8 +193,34 @@
         </div>
       {/if}
 
-      {#if tab === "device"}
-        {#if challenge}
+      {#if tab === "browser"}
+        {#if webAuthUrl}
+          <div class="space-y-3 rounded border border-app-border bg-app-bg p-4 text-center">
+            <div class="flex items-center justify-center gap-2 text-xs font-medium text-app-text">
+              <span class="size-2 animate-pulse rounded-full bg-app-accent"></span>
+              <span>Waiting for confirmation in your browser...</span>
+            </div>
+            <p class="text-[11px] leading-relaxed text-app-muted">
+              Click <span class="font-medium text-app-text">Authorize GitGummy</span> on the GitHub page that opened. No verification code is required.
+            </p>
+            <button
+              type="button"
+              class="inline-flex w-full items-center justify-center gap-1.5 rounded bg-app-accent px-4 py-2 text-xs font-medium text-white hover:brightness-110"
+              onclick={() => void GitHubService.OpenGitHubURL(webAuthUrl)}
+            >
+              <span>Re-open GitHub Authorization Page</span>
+              <IconExternal class="size-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="w-full rounded border border-app-border py-1.5 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+            onclick={cancelPending}
+          >
+            Cancel
+          </button>
+        {:else if challenge}
           <div class="space-y-3 rounded border border-app-border bg-app-bg p-4 text-center">
             <div class="text-xs text-app-muted">Enter this one-time code on GitHub to authorize GitGummy:</div>
             <div class="flex items-center justify-center gap-2">
@@ -216,12 +261,12 @@
           <button
             type="button"
             class="w-full rounded border border-app-border py-1.5 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
-            onclick={cancelPolling}
+            onclick={cancelPending}
           >
             Cancel
           </button>
         {:else}
-          <form class="space-y-3" onsubmit={startDeviceFlow}>
+          <form class="space-y-3" onsubmit={startBrowserAuth}>
             {#if needsClientIdInput}
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between text-xs">
@@ -243,14 +288,11 @@
                   spellcheck="false"
                   autocomplete="off"
                 />
-                <p class="text-[11px] leading-relaxed text-app-muted">
-                  Enable <span class="text-app-text">Device Flow</span> in your GitHub OAuth App settings and paste its public Client ID once (no Client Secret needed).
-                </p>
               </div>
             {:else}
               <div class="space-y-1 rounded border border-app-border bg-app-bg px-3 py-2.5 text-xs text-app-muted">
                 <p>
-                  GitGummy will open <span class="text-app-text">github.com/login/device</span> in your browser and copy a one-time verification code automatically.
+                  Opens GitHub in your browser so you can click <span class="text-app-text">Authorize GitGummy</span> in one step.
                 </p>
               </div>
             {/if}
@@ -261,7 +303,7 @@
               class="inline-flex w-full items-center justify-center gap-2 rounded bg-app-accent px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
             >
               <IconGitHub class="size-4" />
-              <span>{busy ? "Starting..." : "Authorize with GitHub"}</span>
+              <span>{busy ? "Opening browser..." : "Authorize with GitHub"}</span>
             </button>
           </form>
         {/if}

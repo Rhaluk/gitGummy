@@ -77,3 +77,11 @@ export function SignOut(): $CancellablePromise<github$0.AccountStatus> {
 export function StartDeviceAuth(clientID: string): $CancellablePromise<github$0.DeviceCodeChallenge> {
     return $Call.ByID(52599498, clientID);
 }
+
+/**
+ * StartWebAuth starts a code-free OAuth 2.0 loopback + PKCE (S256) authorization in the system browser.
+ * Returns the opened authorization URL so the UI can re-open it if needed.
+ */
+export function StartWebAuth(clientID: string): $CancellablePromise<string> {
+    return $Call.ByID(1986917946, clientID);
+}

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -112,5 +113,70 @@ func TestDeviceFlowAndPersistence(t *testing.T) {
 	afterOut := reloaded.SignOut()
 	if afterOut.SignedIn || reloaded.Token() != "" || !afterOut.Prompted {
 		t.Fatalf("expected signed out with prompted=true, got %+v", afterOut)
+	}
+}
+
+func TestPKCECallbackAndWebCodeExchange(t *testing.T) {
+	pkce, err := generatePKCE()
+	if err != nil {
+		t.Fatalf("generatePKCE failed: %v", err)
+	}
+	if len(pkce.verifier) < 43 || pkce.challenge == "" || pkce.state == "" {
+		t.Fatalf("unexpected PKCE params: %+v", pkce)
+	}
+
+	var gotOutcome callbackOutcome
+	h := newCallbackHandler(pkce.state, func(out callbackOutcome) { gotOutcome = out })
+
+	// Favicon must not trigger callback delivery.
+	favRec := httptest.NewRecorder()
+	h.ServeHTTP(favRec, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+	if gotOutcome.code != "" || gotOutcome.err != nil {
+		t.Fatalf("favicon should be ignored, got %+v", gotOutcome)
+	}
+
+	// Valid callback delivers authorization code.
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, httptest.NewRequest(http.MethodGet, "/?code=auth_code_999&state="+pkce.state, nil))
+	if cbRec.Code != http.StatusOK || gotOutcome.code != "auth_code_999" {
+		t.Fatalf("expected code auth_code_999, got code=%d outcome=%+v", cbRec.Code, gotOutcome)
+	}
+
+	// ExchangeWebCode sends client_id, client_secret, code, redirect_uri, and code_verifier.
+	store := NewStore(filepath.Join(t.TempDir(), "github.json"))
+	store.httpClient = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			_ = req.ParseForm()
+			if req.Form.Get("client_secret") != "sec_xyz" || req.Form.Get("code_verifier") != pkce.verifier {
+				rec.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(rec).Encode(map[string]string{"error": "bad_params"})
+			} else {
+				_ = json.NewEncoder(rec).Encode(map[string]string{"access_token": "gho_web_ok"})
+			}
+			return rec.Result(), nil
+		}),
+	}
+
+	tok, err := store.ExchangeWebCode(context.Background(), DefaultClientID, "sec_xyz", gotOutcome.code, "http://127.0.0.1:55555", pkce.verifier)
+	if err != nil || tok != "gho_web_ok" {
+		t.Fatalf("ExchangeWebCode failed: tok=%q err=%v", tok, err)
+	}
+}
+
+func TestMaskAndDecodeClientSecret(t *testing.T) {
+	const sample = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+	masked, err := EncodeClientSecret(sample)
+	if err != nil {
+		t.Fatalf("EncodeClientSecret failed: %v", err)
+	}
+	if !strings.HasPrefix(masked, "xor:") {
+		t.Fatalf("expected xor: prefix, got %q", masked)
+	}
+	if strings.Contains(masked, sample) {
+		t.Fatalf("masked output leaked plaintext secret")
+	}
+	if got := DecodeClientSecret(masked); got != sample {
+		t.Fatalf("DecodeClientSecret mismatch: got %q, want %q", got, sample)
 	}
 }

@@ -55,6 +55,48 @@ func (g *GitHubService) SaveClientID(clientID string) github.AccountStatus {
 	return g.store.SetClientID(clientID)
 }
 
+// StartWebAuth starts a code-free OAuth 2.0 loopback + PKCE (S256) authorization in the system browser.
+// Returns the opened authorization URL so the UI can re-open it if needed.
+func (g *GitHubService) StartWebAuth(clientID string) (string, error) {
+	if g.store == nil {
+		return "", errors.New("GitHub store not initialized")
+	}
+
+	g.CancelDeviceAuth()
+
+	authCtx, cancelAuth := context.WithCancel(context.Background())
+	authURL, wait, err := g.store.StartLoopbackWebFlow(authCtx, clientID)
+	if err != nil {
+		cancelAuth()
+		return "", err
+	}
+
+	g.mu.Lock()
+	g.pollCancel = cancelAuth
+	g.mu.Unlock()
+
+	if app := application.Get(); app != nil {
+		_ = app.Browser.OpenURL(authURL)
+	}
+
+	go func() {
+		status, waitErr := wait()
+		if errors.Is(waitErr, context.Canceled) {
+			return
+		}
+		ev := GitHubAuthEvent{Status: status}
+		if waitErr != nil {
+			ev.Status = g.store.Status()
+			ev.Error = waitErr.Error()
+		}
+		if app := application.Get(); app != nil {
+			app.Event.Emit(eventGitHubAuth, ev)
+		}
+	}()
+
+	return authURL, nil
+}
+
 // StartDeviceAuth requests a one-time GitHub device code, copies it to the clipboard,
 // opens github.com/login/device in the default browser, and polls in the background.
 func (g *GitHubService) StartDeviceAuth(clientID string) (github.DeviceCodeChallenge, error) {

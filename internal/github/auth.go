@@ -18,7 +18,13 @@ import (
 // DefaultClientID can be set to GitGummy's registered GitHub OAuth App Client ID
 // (public identifier; OAuth Device Flow requires no client secret).
 // Users or builds can also override via GITGUMMY_GITHUB_CLIENT_ID or in-app setting.
+// DefaultClientID is GitGummy's registered GitHub OAuth App Client ID (public identifier).
 const DefaultClientID = "Ov23liMaFJQpmPrFKhxV"
+
+// DefaultClientSecret is injected at build time via:
+//   -ldflags "-X gitgummy/internal/github.DefaultClientSecret=..."
+// Do NOT hardcode a raw secret here in git; put it in the gitignored .env file instead.
+var DefaultClientSecret = ""
 
 // DefaultScopes grants repository access (needed for releases/assets & PRs) and user profile read.
 const DefaultScopes = "repo read:user"
@@ -32,12 +38,13 @@ var (
 
 // AccountStatus is the safe, token-free authentication state exposed to the frontend.
 type AccountStatus struct {
-	SignedIn  bool   `json:"signedIn"`
-	Login     string `json:"login"`
-	Name      string `json:"name"`
-	AvatarURL string `json:"avatarUrl"`
-	ClientID  string `json:"clientId"`
-	Prompted  bool   `json:"prompted"`
+	SignedIn   bool   `json:"signedIn"`
+	Login      string `json:"login"`
+	Name       string `json:"name"`
+	AvatarURL  string `json:"avatarUrl"`
+	ClientID   string `json:"clientId"`
+	HasWebFlow bool   `json:"hasWebFlow"`
+	Prompted   bool   `json:"prompted"`
 }
 
 // DeviceCodeChallenge holds the one-time code and verification URL shown to the user.
@@ -149,6 +156,43 @@ func (s *Store) ResolveClientID(explicit string) string {
 		return env
 	}
 	return strings.TrimSpace(DefaultClientID)
+}
+
+// ResolveClientSecret picks ldflags DefaultClientSecret > env var > local .env file.
+func (s *Store) ResolveClientSecret() string {
+	if v := DecodeClientSecret(DefaultClientSecret); v != "" {
+		return v
+	}
+	if v := DecodeClientSecret(os.Getenv("GITGUMMY_GITHUB_CLIENT_SECRET")); v != "" {
+		return v
+	}
+	return DecodeClientSecret(ReadDotEnvSecret(".env"))
+}
+
+// ReadDotEnvSecret reads GITGUMMY_GITHUB_CLIENT_SECRET from a local .env file if present.
+func ReadDotEnvSecret(filePath string) string {
+	return readDotEnvValue(filePath, "GITGUMMY_GITHUB_CLIENT_SECRET")
+}
+
+func readDotEnvValue(filePath, key string) string {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != key {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		v = strings.Trim(v, `"'`)
+		return strings.TrimSpace(v)
+	}
+	return ""
 }
 
 // RequestDeviceCode initiates GitHub's OAuth 2.0 Device Authorization Flow (RFC 8628).
@@ -406,12 +450,13 @@ func (s *Store) toStatus(st persistedState) AccountStatus {
 		cid = strings.TrimSpace(DefaultClientID)
 	}
 	return AccountStatus{
-		SignedIn:  st.Token != "" && st.Login != "",
-		Login:     st.Login,
-		Name:      st.Name,
-		AvatarURL: st.AvatarURL,
-		ClientID:  cid,
-		Prompted:  st.Prompted,
+		SignedIn:   st.Token != "" && st.Login != "",
+		Login:      st.Login,
+		Name:       st.Name,
+		AvatarURL:  st.AvatarURL,
+		ClientID:   cid,
+		HasWebFlow: cid != "" && s.ResolveClientSecret() != "",
+		Prompted:   st.Prompted,
 	}
 }
 

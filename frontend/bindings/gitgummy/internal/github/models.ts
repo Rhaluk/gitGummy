@@ -10,6 +10,7 @@ export interface AccountStatus {
     "name": string;
     "avatarUrl": string;
     "clientId": string;
+    "hasWebFlow": boolean;
     "prompted": boolean;
 }
 
