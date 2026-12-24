@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Component } from "svelte";
-  import type { Ref, Worktree } from "../../../bindings/gitgummy/internal/git/models";
+  import type { Ref, RepoConfigFile, Worktree } from "../../../bindings/gitgummy/internal/git/models";
   import BranchMenu from "./BranchMenu.svelte";
+  import IconFileCog from "~icons/lucide/file-cog";
   import IconCheck from "~icons/lucide/check";
   import IconChevronDown from "~icons/lucide/chevron-down";
   import IconChevronRight from "~icons/lucide/chevron-right";
@@ -38,8 +39,10 @@
     repoPath = "",
     refs = [],
     worktrees = [],
+    configFiles = [],
     onSwitchBranch,
     onOpenBranchTab,
+    onOpenConfigFile,
   }: {
     repoName: string;
     branch: string;
@@ -63,8 +66,10 @@
     repoPath?: string;
     refs?: Ref[];
     worktrees?: Worktree[];
+    configFiles?: RepoConfigFile[];
     onSwitchBranch: (name: string, remote: boolean) => void;
     onOpenBranchTab: (name: string, remote: boolean) => void;
+    onOpenConfigFile: (name: string) => void;
   } = $props();
 
   let switchGroupEl: HTMLDivElement | undefined = $state();
@@ -91,9 +96,10 @@
 
   type Action = { label: string; icon: Component; disabled?: boolean; title?: string; onclick?: () => void };
 
-  let openMenu = $state<"pull" | "push" | "branch" | "switch" | null>(null);
+  let openMenu = $state<"pull" | "push" | "branch" | "switch" | "files" | null>(null);
   let pullGroupEl: HTMLDivElement | undefined = $state();
   let pushGroupEl: HTMLDivElement | undefined = $state();
+  let filesGroupEl: HTMLDivElement | undefined = $state();
 
   function handleWindowPointerDown(e: PointerEvent) {
     const target = e.target as Node;
@@ -104,6 +110,8 @@
     } else if (openMenu === "branch" && branchGroupEl && !branchGroupEl.contains(target)) {
       openMenu = null;
     } else if (openMenu === "switch" && switchGroupEl && !switchGroupEl.contains(target)) {
+      openMenu = null;
+    } else if (openMenu === "files" && filesGroupEl && !filesGroupEl.contains(target)) {
       openMenu = null;
     }
   }
@@ -289,6 +297,39 @@
       onclick: onPop,
     })}
     <div class="mx-2 h-10 w-px bg-app-border"></div>
+    <div class="relative" bind:this={filesGroupEl}>
+      {@render actionButton({
+        label: "Git Files",
+        icon: IconFileCog,
+        disabled: !repoName,
+        title: "Edit .gitignore, .gitattributes, or local exclude",
+        onclick: () => (openMenu = openMenu === "files" ? null : "files"),
+      })}
+      {#if openMenu === "files"}
+        <div class="absolute top-full left-1/2 z-50 mt-1 w-64 -translate-x-1/2 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+          <div class="border-b border-app-border px-3 py-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">
+            Repository Config Files
+          </div>
+          {#each configFiles as cfg (cfg.name)}
+            <button
+              class="flex w-full flex-col px-3 py-1.5 text-left hover:bg-app-hover"
+              onclick={() => {
+                openMenu = null;
+                onOpenConfigFile(cfg.name);
+              }}
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-xs font-medium text-app-text">{cfg.name}</span>
+                {#if !cfg.exists}
+                  <span class="rounded bg-app-border/70 px-1 py-0.2 text-[10px] text-app-muted">create</span>
+                {/if}
+              </div>
+              <span class="text-[11px] text-app-muted">{cfg.description}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
     {@render actionButton({ label: "Terminal", icon: IconTerminal, disabled: !repoName, onclick: onTerminal })}
   </div>
 

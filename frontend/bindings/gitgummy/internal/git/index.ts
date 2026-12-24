@@ -4,9 +4,11 @@
 export type {
     CommitFile,
     FileChange,
+    PathSuggestion,
     Ref,
     RefsInfo,
     Remote,
+    RepoConfigFile,
     RewordInfo,
     StashEntry,
     WorkingStatus,

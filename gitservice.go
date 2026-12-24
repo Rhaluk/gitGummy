@@ -209,6 +209,37 @@ func (s *GitService) PushRepo(repoPath string, remote string) (string, error) {
 	return git.Push(repoPath, remote)
 }
 
+// GetRepoConfigFiles returns editable Git configuration files (.gitignore, .gitattributes, etc.) and whether each exists.
+func (s *GitService) GetRepoConfigFiles(repoPath string) ([]git.RepoConfigFile, error) {
+	return git.GetRepoConfigFiles(repoPath)
+}
+
+// ReadRepoConfigFile reads the content of a supported repository configuration file.
+func (s *GitService) ReadRepoConfigFile(repoPath, fileName string) (string, error) {
+	return git.ReadRepoConfigFile(repoPath, fileName)
+}
+
+// WriteRepoConfigFile writes content to a supported repository configuration file.
+func (s *GitService) WriteRepoConfigFile(repoPath, fileName, content string) error {
+	return git.WriteRepoConfigFile(repoPath, fileName, content)
+}
+
+// QueryRepoSuggestions searches the repository's full file/directory/glob index for query.
+func (s *GitService) QueryRepoSuggestions(repoPath, query string) ([]git.PathSuggestion, error) {
+	return git.QueryRepoSuggestions(repoPath, query)
+}
+
+// GetRepoPathCount returns the total number of indexed paths in repoPath.
+func (s *GitService) GetRepoPathCount(repoPath string) (int, error) {
+	return git.RepoPathCount(repoPath)
+}
+
+// RefreshRepoSuggestions invalidates the cached path index for repoPath and returns the fresh count.
+func (s *GitService) RefreshRepoSuggestions(repoPath string) (int, error) {
+	git.InvalidateRepoSuggestionsCache(repoPath)
+	return git.RepoPathCount(repoPath)
+}
+
 // GetSession returns the saved tab layout from the previous run.
 func (s *GitService) GetSession() session.State {
 	if s.sessionStore == nil {

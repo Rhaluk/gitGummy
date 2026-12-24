@@ -145,6 +145,20 @@ export function GetRemotes(repoPath: string): $CancellablePromise<git$0.Remote[]
 }
 
 /**
+ * GetRepoConfigFiles returns editable Git configuration files (.gitignore, .gitattributes, etc.) and whether each exists.
+ */
+export function GetRepoConfigFiles(repoPath: string): $CancellablePromise<git$0.RepoConfigFile[] | null> {
+    return $Call.ByID(3331855592, repoPath);
+}
+
+/**
+ * GetRepoPathCount returns the total number of indexed paths in repoPath.
+ */
+export function GetRepoPathCount(repoPath: string): $CancellablePromise<number> {
+    return $Call.ByID(387486615, repoPath);
+}
+
+/**
  * GetRewordInfo reports whether the message of a commit can be edited and what that affects.
  */
 export function GetRewordInfo(repoPath: string, hash: string): $CancellablePromise<git$0.RewordInfo> {
@@ -220,6 +234,27 @@ export function PullRepo(repoPath: string, remote: string): $CancellablePromise<
  */
 export function PushRepo(repoPath: string, remote: string): $CancellablePromise<string> {
     return $Call.ByID(2036249941, repoPath, remote);
+}
+
+/**
+ * QueryRepoSuggestions searches the repository's full file/directory/glob index for query.
+ */
+export function QueryRepoSuggestions(repoPath: string, query: string): $CancellablePromise<git$0.PathSuggestion[] | null> {
+    return $Call.ByID(1381218592, repoPath, query);
+}
+
+/**
+ * ReadRepoConfigFile reads the content of a supported repository configuration file.
+ */
+export function ReadRepoConfigFile(repoPath: string, fileName: string): $CancellablePromise<string> {
+    return $Call.ByID(2847950833, repoPath, fileName);
+}
+
+/**
+ * RefreshRepoSuggestions invalidates the cached path index for repoPath and returns the fresh count.
+ */
+export function RefreshRepoSuggestions(repoPath: string): $CancellablePromise<number> {
+    return $Call.ByID(578903397, repoPath);
 }
 
 /**
@@ -316,4 +351,11 @@ export function UnstageAll(repoPath: string): $CancellablePromise<void> {
  */
 export function UnstageFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3894239475, repoPath, paths);
+}
+
+/**
+ * WriteRepoConfigFile writes content to a supported repository configuration file.
+ */
+export function WriteRepoConfigFile(repoPath: string, fileName: string, content: string): $CancellablePromise<void> {
+    return $Call.ByID(1832608944, repoPath, fileName, content);
 }

@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Component, Snippet } from "svelte";
-  import type { Ref, Remote, StashEntry, Worktree } from "../../../bindings/gitgummy/internal/git/models";
+  import type { Ref, Remote, RepoConfigFile, StashEntry, Worktree } from "../../../bindings/gitgummy/internal/git/models";
   import { folderName, relativeTime } from "../format";
+  import IconFileCog from "~icons/lucide/file-cog";
   import IconChevronRight from "~icons/lucide/chevron-right";
   import IconLaptop from "~icons/lucide/laptop";
   import IconCloud from "~icons/lucide/cloud";
@@ -26,10 +27,13 @@
     remotes = [],
     worktrees = [],
     stashes = [],
+    configFiles = [],
+    activeView = "",
     selectedStash = "",
     tagTarget,
     busy = false,
     onSelectStash,
+    onOpenConfigFile,
     onJump,
     onSwitch,
     onOpenTab,
@@ -47,11 +51,14 @@
     remotes?: Remote[];
     worktrees?: Worktree[];
     stashes?: StashEntry[];
+    configFiles?: RepoConfigFile[];
+    activeView?: string;
     selectedStash?: string;
     /** Where new branches and tags go: the selected commit or HEAD. */
     tagTarget: string;
     busy?: boolean;
     onSelectStash: (hash: string) => void;
+    onOpenConfigFile: (name: string) => void;
     onJump: (hash: string) => void;
     onSwitch: (name: string, remote: boolean) => void;
     onOpenTab: (name: string, remote: boolean) => void;
@@ -72,7 +79,7 @@
   const f = $derived(filter.trim().toLowerCase());
   const match = (name: string) => !f || name.toLowerCase().includes(f);
 
-  let open = $state<Record<string, boolean>>({ local: true, remote: true, tags: false, stashes: true });
+  let open = $state<Record<string, boolean>>({ local: true, remote: true, tags: false, stashes: true, gitfiles: true });
   let remoteOpen = $state<Record<string, boolean>>({});
   let form = $state<"" | "branch" | "remote" | "tag">("");
   let formName = $state("");
@@ -100,6 +107,7 @@
     return remotes.map((r) => ({ remote: r, branches: groups.get(r.name) ?? [] }));
   });
   const shownStashes = $derived(stashes.filter((s) => match(s.message)));
+  const shownConfigFiles = $derived(configFiles.filter((c) => match(c.name)));
   const elsewhere = $derived(new Map(worktrees.filter((w) => w.branch && w.path !== repoPath).map((w) => [w.branch, w.path])));
   const totalRemote = $derived(refs.filter((r) => r.kind === "remote").length);
 
@@ -358,6 +366,28 @@
   {/each}
 {/snippet}
 
+{#snippet configFilesBody()}
+  {#each shownConfigFiles as cfg (cfg.name)}
+    {@const active = activeView === `config:${cfg.name}`}
+    <button
+      class="flex w-full items-center gap-2 py-1 pr-2 pl-9 text-left text-xs hover:bg-app-hover {active ? 'bg-app-accent/15' : ''}"
+      title={cfg.description}
+      disabled={!repoPath}
+      onclick={() => onOpenConfigFile(cfg.name)}
+    >
+      <IconFileCog class="size-3.5 shrink-0 {active ? 'text-app-accent' : 'text-app-muted'}" />
+      <span class="min-w-0 flex-1 truncate font-mono {active ? 'font-medium text-app-text' : 'text-app-text'}">
+        {cfg.name}
+      </span>
+      {#if !cfg.exists}
+        <span class="shrink-0 rounded bg-app-border/70 px-1 py-0.2 text-[10px] text-app-muted">new</span>
+      {/if}
+    </button>
+  {:else}
+    <div class="py-1 pl-9 text-xs text-app-muted">{repoPath ? (f ? "No match" : "No config files") : "Open a repository"}</div>
+  {/each}
+{/snippet}
+
 <aside class="flex w-64 shrink-0 flex-col border-r border-app-border bg-app-panel">
   <div class="p-2">
     <label class="flex items-center gap-2 rounded border border-app-border bg-app-bg px-2 py-1 text-sm text-app-muted focus-within:border-app-accent">
@@ -379,6 +409,7 @@
     {@render section("pr", "PULL REQUESTS", IconPR, 0, null, null, null)}
     {@render section("stashes", "STASHES", IconStash, stashes.length, null, null, stashBody)}
     {@render section("tags", "TAGS", IconTag, refs.filter((r) => r.kind === "tag").length, "New tag", () => toggleForm("tag"), tagBody)}
+    {@render section("gitfiles", "GIT FILES", IconFileCog, configFiles.length, null, null, configFilesBody)}
     {@render section("submodules", "SUBMODULES", IconSubmodule, 0, null, null, null)}
   </nav>
 </aside>

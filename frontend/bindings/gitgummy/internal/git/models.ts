@@ -30,6 +30,22 @@ export interface FileChange {
 }
 
 /**
+ * PathSuggestion is a file, directory, or glob pattern returned for editor autocomplete.
+ */
+export interface PathSuggestion {
+    "label": string;
+    "insertText": string;
+
+    /**
+     * "dir", "file", "pattern", or "attr"
+     */
+    "kind": string;
+    "untracked": boolean;
+    "ignored": boolean;
+    "hint": string;
+}
+
+/**
  * Ref is a branch, remote-tracking branch or tag pointing at a commit.
  */
 export interface Ref {
@@ -73,6 +89,15 @@ export interface RefsInfo {
 export interface Remote {
     "name": string;
     "url": string;
+}
+
+/**
+ * RepoConfigFile describes an editable Git configuration file in a repository.
+ */
+export interface RepoConfigFile {
+    "name": string;
+    "description": string;
+    "exists": boolean;
 }
 
 /**
