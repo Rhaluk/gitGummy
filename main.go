@@ -4,6 +4,7 @@ import (
 	"embed"
 	"log"
 
+	"gitgummy/internal/github"
 	"gitgummy/internal/recent"
 	"gitgummy/internal/session"
 
@@ -15,14 +16,17 @@ var assets embed.FS
 
 func main() {
 	recentStore := recent.NewStore("")
+	githubStore := github.NewStore("")
 	gitService := NewGitService(recentStore, session.NewStore(""))
+	githubService := NewGitHubService(githubStore)
 
 	app := application.New(application.Options{
 		Name:        "GitGummy",
 		Description: "GitGummy - Git Client",
 		Services: []application.Service{
 			application.NewService(gitService),
-			application.NewService(&TerminalService{}),
+			application.NewService(githubService),
+			application.NewService(&TerminalService{tokenFn: githubStore.Token}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

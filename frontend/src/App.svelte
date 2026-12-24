@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { GitService } from "../bindings/gitgummy";
+  import { GitHubService, GitService } from "../bindings/gitgummy";
+  import type { AccountStatus } from "../bindings/gitgummy/internal/github/models";
   import type { Ref, RefsInfo, Remote, RepoConfigFile, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
   import { parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
@@ -20,6 +21,7 @@
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
+  import GitHubAuthModal from "./lib/layout/GitHubAuthModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
 
   type Tab = { id: number; path: string };
@@ -40,6 +42,8 @@
   let pullRemote = $state("");
   let pushRemote = $state("");
   let recentRepos = $state<string[]>([]);
+  let githubStatus = $state<AccountStatus | null>(null);
+  let githubModalOpen = $state(false);
   let isMac = $state(true);
   let loading = $state(false);
   let syncing = $state(false);
@@ -157,6 +161,16 @@
   onMount(() => {
     GitService.GetOS()
       .then((os) => (isMac = os === "darwin"))
+      .catch(() => {});
+
+    GitHubService.GetStatus()
+      .then((st) => {
+        githubStatus = st;
+        // On first launch (not signed in and never prompted yet), ask to authorize GitHub.
+        if (!st.signedIn && !st.prompted) {
+          githubModalOpen = true;
+        }
+      })
       .catch(() => {});
 
     void restoreSession();
@@ -696,6 +710,17 @@
       error = err instanceof Error ? err.message : String(err);
     }
   }
+
+  async function closeGitHubModal() {
+    githubModalOpen = false;
+    if (githubStatus && !githubStatus.prompted) {
+      githubStatus = await GitHubService.DismissPrompt().catch(() => githubStatus);
+    }
+  }
+
+  async function signOutGitHub() {
+    githubStatus = await GitHubService.SignOut().catch(() => githubStatus);
+  }
 </script>
 
 <svelte:window onfocus={refreshWork} onkeydown={onGlobalKey} />
@@ -710,9 +735,13 @@
     onReorderTab={reorderTab}
     {isMac}
     {recentRepos}
+    {githubStatus}
     onOpen={openRepo}
     onOpenPath={openRepoPath}
     onClearRecent={clearRecent}
+    onOpenGitHubAuth={() => (githubModalOpen = true)}
+    onSignOutGitHub={signOutGitHub}
+    onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
   />
   <Toolbar
     {repoName}
@@ -908,6 +937,17 @@
       remotes={pushRemotes}
       onSelect={executePush}
       onCancel={() => (pushRemotes = null)}
+    />
+  {/if}
+  {#if githubModalOpen}
+    <GitHubAuthModal
+      status={githubStatus}
+      onAuthenticated={(next) => {
+        githubStatus = next;
+        githubModalOpen = false;
+        syncNote = `Signed in to GitHub as @${next.login}`;
+      }}
+      onClose={closeGitHubModal}
     />
   {/if}
   <StatusBar {status} commitCount={commits.length} />

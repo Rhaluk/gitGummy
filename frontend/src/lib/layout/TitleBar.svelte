@@ -2,6 +2,10 @@
   import { flip } from "svelte/animate";
   import { tick } from "svelte";
   import { folderName } from "../format";
+  import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
+  import IconGitHub from "~icons/codicon/github-inverted";
+  import IconLogOut from "~icons/lucide/log-out";
+  import IconExternal from "~icons/lucide/external-link";
   import IconFolderOpen from "~icons/lucide/folder-open";
   import IconHistory from "~icons/lucide/history";
   import IconChevronDown from "~icons/lucide/chevron-down";
@@ -21,9 +25,13 @@
     onReorderTab,
     isMac = true,
     recentRepos = [],
+    githubStatus = null,
     onOpen,
     onOpenPath,
     onClearRecent,
+    onOpenGitHubAuth,
+    onSignOutGitHub,
+    onOpenGitHubProfile,
   }: {
     tabs?: { id: number; title: string; subtitle?: string; path: string }[];
     activeId?: number;
@@ -34,9 +42,13 @@
     onReorderTab: (id: number, index: number) => void;
     isMac?: boolean;
     recentRepos?: string[];
+    githubStatus?: AccountStatus | null;
     onOpen: () => void;
     onOpenPath: (path: string) => void;
     onClearRecent: () => void;
+    onOpenGitHubAuth: () => void;
+    onSignOutGitHub: () => void;
+    onOpenGitHubProfile: (login: string) => void;
   } = $props();
 
   // ---- Reordering tabs by dragging ----
@@ -131,11 +143,16 @@
 
   let menuOpen = $state(false);
   let menuContainer: HTMLDivElement | undefined = $state();
+  let accountOpen = $state(false);
+  let accountContainer: HTMLDivElement | undefined = $state();
 
   function handleWindowPointerDown(e: PointerEvent) {
     if (listOpen && listContainer && !listContainer.contains(e.target as Node)) listOpen = false;
     if (menuOpen && menuContainer && !menuContainer.contains(e.target as Node)) {
       menuOpen = false;
+    }
+    if (accountOpen && accountContainer && !accountContainer.contains(e.target as Node)) {
+      accountOpen = false;
     }
   }
 
@@ -143,6 +160,7 @@
     if (e.key !== "Escape") return;
     menuOpen = false;
     listOpen = false;
+    accountOpen = false;
   }
 
   function selectRecent(path: string) {
@@ -296,12 +314,74 @@
 
   <div class="flex-1"></div>
 
-  <div class="no-drag flex items-center gap-1 text-app-muted">
+  <div class="no-drag flex shrink-0 items-center gap-1 text-app-muted">
     <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Notifications">
       <IconBell class="size-4" />
     </button>
     <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Settings">
       <IconSettings class="size-4" />
     </button>
+
+    {#if githubStatus?.signedIn}
+      <div class="relative ml-1" bind:this={accountContainer}>
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-app-text hover:bg-app-hover"
+          title="GitHub account (@{githubStatus.login})"
+          onclick={() => (accountOpen = !accountOpen)}
+        >
+          {#if githubStatus.avatarUrl}
+            <img src={githubStatus.avatarUrl} alt={githubStatus.login} class="size-4 rounded-full" />
+          {:else}
+            <IconGitHub class="size-4" />
+          {/if}
+          <span class="max-w-28 truncate font-medium">{githubStatus.login}</span>
+          <IconChevronDown class="size-3 text-app-muted" />
+        </button>
+
+        {#if accountOpen}
+          <div class="absolute top-full right-0 z-50 mt-1 w-56 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+            <div class="border-b border-app-border px-3 py-2">
+              {#if githubStatus.name}
+                <div class="truncate text-xs font-semibold text-app-text">{githubStatus.name}</div>
+              {/if}
+              <div class="truncate font-mono text-[11px] text-app-muted">@{githubStatus.login}</div>
+            </div>
+            <button
+              type="button"
+              class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-app-text hover:bg-app-hover"
+              onclick={() => {
+                accountOpen = false;
+                onOpenGitHubProfile(githubStatus!.login);
+              }}
+            >
+              <span>View GitHub Profile</span>
+              <IconExternal class="size-3.5 text-app-muted" />
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 hover:bg-app-hover"
+              onclick={() => {
+                accountOpen = false;
+                onSignOutGitHub();
+              }}
+            >
+              <IconLogOut class="size-3.5" />
+              <span>Sign out</span>
+            </button>
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <button
+        type="button"
+        class="ml-1 flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:bg-app-hover"
+        title="Sign in to GitHub"
+        onclick={onOpenGitHubAuth}
+      >
+        <IconGitHub class="size-3.5" />
+        <span>Sign in</span>
+      </button>
+    {/if}
   </div>
 </header>
