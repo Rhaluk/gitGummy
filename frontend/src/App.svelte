@@ -770,7 +770,7 @@
     onOpenBranchTab={openBranchTab}
     onOpenConfigFile={openConfigFile}
   />
-  <div class="flex min-h-0 flex-1">
+  <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <Sidebar
       {repoPath}
       {branch}
@@ -796,7 +796,7 @@
       onCreateTag={createTag}
       onDeleteTag={deleteTag}
     />
-    <div class="flex min-w-0 flex-1 flex-col">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {#if diffTabs.length > 0 || configTabs.length > 0}
         <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
           <button
