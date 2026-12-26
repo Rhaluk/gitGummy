@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"gitgummy/internal/git"
 	"gitgummy/internal/github"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -191,4 +192,27 @@ func (g *GitHubService) CopyCode(code string) bool {
 		return app.Clipboard.SetText(code)
 	}
 	return false
+}
+
+// ResolveCommitAvatars resolves GitHub profile avatar URLs for commit authors in repoPath
+// when the user is signed in to GitHub.
+func (g *GitHubService) ResolveCommitAvatars(repoPath string, queries []github.CommitAuthorQuery) map[string]string {
+	if g.store == nil || len(queries) == 0 {
+		return map[string]string{}
+	}
+	var remoteURLs []string
+	if strings.TrimSpace(repoPath) != "" {
+		if remotes, err := git.GetRemotes(repoPath); err == nil {
+			for _, r := range remotes {
+				if r.Name == "origin" {
+					remoteURLs = append([]string{r.URL}, remoteURLs...)
+				} else {
+					remoteURLs = append(remoteURLs, r.URL)
+				}
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return g.store.ResolveCommitAvatars(ctx, remoteURLs, queries)
 }

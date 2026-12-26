@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Ref, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
-  import { layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
+  import { authorAvatarKey, layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
   import { relativeTime } from "../format";
   import { buildSearchIndex, findMatches, highlight } from "../search";
   import { tick, untrack } from "svelte";
@@ -14,6 +14,8 @@
   import IconCloud from "~icons/lucide/cloud";
   import IconFolderOpen from "~icons/lucide/folder-open";
 
+  type AvatarRequest = { key: string; name: string; email: string; sampleHash: string };
+
   let {
     commits,
     refsByHash,
@@ -26,6 +28,9 @@
     selected,
     onSelectWip,
     onSelectCommit,
+    showAvatars = false,
+    avatars = {},
+    onNeedAvatars,
   }: {
     commits: GraphCommit[];
     refsByHash: Map<string, Ref[]>;
@@ -38,13 +43,18 @@
     selected: string;
     onSelectWip: () => void;
     onSelectCommit: (hash: string) => void;
+    showAvatars?: boolean;
+    avatars?: Record<string, string>;
+    onNeedAvatars?: (queries: AvatarRequest[]) => void;
   } = $props();
 
   const ROW_H = 48;
   const OVERSCAN = 10;
-  const LANE_W = 14;
   const MAX_LANES = 24;
   const NODE_R = 5;
+  const laneW = $derived(showAvatars ? 22 : 14);
+  const padX = $derived(showAvatars ? 6 : 5);
+  let brokenAvatars = $state<Record<string, boolean>>({});
   const PALETTE = ["#3aa0d8", "#e5534b", "#57ab5a", "#d29922", "#b083f0", "#39c5cf", "#f47067", "#e275ad", "#3aa0d8"];
 
   const WIP = "wip";
@@ -62,11 +72,11 @@
   // Uncommitted changes are laid out as a pseudo commit on top of HEAD.
   const showWip = $derived(hasWork && !!head);
   const rows = $derived<GraphCommit[]>(
-    showWip ? [{ hash: WIP, parents: [head], time: 0, author: "", subject: "" }, ...commits] : commits,
+    showWip ? [{ hash: WIP, parents: [head], time: 0, author: "", email: "", subject: "" }, ...commits] : commits,
   );
   const layout = $derived(layoutGraph(rows, showWip));
 
-  const laneX = (l: number) => 5 + LANE_W / 2 + Math.min(l, MAX_LANES - 1) * LANE_W;
+  const laneX = (l: number) => padX + laneW / 2 + Math.min(l, MAX_LANES - 1) * laneW;
 
   // Virtual scrolling: only rows in (and near) the viewport are rendered.
   let scrollTop = $state(0);
@@ -75,6 +85,27 @@
   const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN));
   const visible = $derived(Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k));
   let scroller: HTMLDivElement | undefined = $state();
+
+  // Request GitHub avatars for any visible commit authors not yet resolved.
+  $effect(() => {
+    if (!showAvatars || !onNeedAvatars) return;
+    const vis = visible;
+    const allRows = rows;
+    const known = avatars;
+    const missing: AvatarRequest[] = [];
+    const seen = new Set<string>();
+    for (const r of vis) {
+      const c = allRows[r];
+      if (!c || c.hash === WIP) continue;
+      const key = authorAvatarKey(c.author, c.email);
+      if (key in known || seen.has(key)) continue;
+      seen.add(key);
+      missing.push({ key, name: c.author, email: c.email, sampleHash: c.hash });
+    }
+    if (missing.length > 0) {
+      untrack(() => onNeedAvatars(missing));
+    }
+  });
 
   function scrollToRow(r: number) {
     if (!scroller) return;
@@ -186,7 +217,7 @@
     }
     return Math.min(MAX_LANES, Math.ceil((max + 1) / 4) * 4);
   });
-  const graphW = $derived(lanesShown * LANE_W + 10);
+  const graphW = $derived(lanesShown * laneW + padX * 2);
 
   type Seg = { d: string; color: number };
   /** Lines from the previous row's center to this row's center (plus, on the last row, down to its bottom). */
@@ -376,6 +407,23 @@
                     />
                   {/if}
                 </svg>
+                {#if !isWip && showAvatars}
+                  {@const avatarUrl = avatars[authorAvatarKey(c.author, c.email)]}
+                  {#if avatarUrl && !brokenAvatars[avatarUrl]}
+                    <img
+                      src={avatarUrl}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      referrerpolicy="no-referrer"
+                      onerror={() => (brokenAvatars[avatarUrl] = true)}
+                      class="pointer-events-none absolute top-1/2 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-app-bg object-cover"
+                      style="left: {laneX(layout.lane[r])}px; border: 2px solid {color}; box-shadow: 0 0 0 1.5px {c.hash === head
+                        ? 'var(--color-app-text)'
+                        : 'var(--color-app-bg)'};"
+                    />
+                  {/if}
+                {/if}
               </div>
 
               <div class="min-w-0 flex-1 border-l-2 px-3 {isWip ? 'border-dashed' : ''} {dimmed ? 'opacity-35' : ''}" style="border-color: {color}99">

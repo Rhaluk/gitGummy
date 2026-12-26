@@ -2,9 +2,9 @@
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitHubService, GitService } from "../bindings/gitgummy";
-  import type { AccountStatus } from "../bindings/gitgummy/internal/github/models";
+  import type { AccountStatus, CommitAuthorQuery } from "../bindings/gitgummy/internal/github/models";
   import type { Ref, RefsInfo, Remote, RepoConfigFile, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
-  import { parseCommitLog, type GraphCommit } from "./lib/graph";
+  import { authorAvatarKey, parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
   import TitleBar from "./lib/layout/TitleBar.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
@@ -44,6 +44,9 @@
   let recentRepos = $state<string[]>([]);
   let githubStatus = $state<AccountStatus | null>(null);
   let githubModalOpen = $state(false);
+  let authorAvatars = $state.raw<Record<string, string>>({});
+  const inflightAvatars = new Set<string>();
+  let avatarEpoch = 0;
   let isMac = $state(true);
   let loading = $state(false);
   let syncing = $state(false);
@@ -307,8 +310,64 @@
       });
   }
 
+  function resetAvatars() {
+    avatarEpoch++;
+    inflightAvatars.clear();
+    authorAvatars = {};
+  }
+
+  function requestCommitAvatars(queries: CommitAuthorQuery[]) {
+    if (!githubStatus?.signedIn || !repoPath || queries.length === 0) return;
+    const fresh: CommitAuthorQuery[] = [];
+    for (const q of queries) {
+      if (!q.key || q.key in authorAvatars || inflightAvatars.has(q.key)) continue;
+      inflightAvatars.add(q.key);
+      fresh.push(q);
+      if (fresh.length >= 24) break;
+    }
+    if (fresh.length === 0) return;
+
+    const targetPath = repoPath;
+    const epoch = avatarEpoch;
+    GitHubService.ResolveCommitAvatars(targetPath, fresh)
+      .then((resolved) => {
+        for (const q of fresh) inflightAvatars.delete(q.key);
+        if (epoch !== avatarEpoch || !githubStatus?.signedIn || !resolved) return;
+        const next: Record<string, string> = { ...authorAvatars };
+        let changed = false;
+        for (const [k, v] of Object.entries(resolved)) {
+          if (v !== undefined && next[k] !== v) {
+            next[k] = v;
+            changed = true;
+          }
+        }
+        if (changed) authorAvatars = next;
+      })
+      .catch(() => {
+        for (const q of fresh) inflightAvatars.delete(q.key);
+      });
+  }
+
+  // Pre-warm avatars for the top commits whenever signed in to GitHub.
+  $effect(() => {
+    if (!githubStatus?.signedIn || !repoPath || commits.length === 0) return;
+    const known = authorAvatars;
+    const topLimit = Math.min(commits.length, 250);
+    const batch: CommitAuthorQuery[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < topLimit && batch.length < 24; i++) {
+      const c = commits[i];
+      const key = authorAvatarKey(c.author, c.email);
+      if (key in known || inflightAvatars.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      batch.push({ key, name: c.author, email: c.email, sampleHash: c.hash });
+    }
+    if (batch.length > 0) requestCommitAvatars(batch);
+  });
+
   function resetView() {
     graphSeq++;
+    resetAvatars();
     remoteInfos = [];
     stashes = [];
     worktrees = [];
@@ -400,6 +459,7 @@
 
   async function loadRepo(targetPath: string) {
     const seq = ++loadSeq;
+    resetAvatars();
     selectedHash = "";
     diffTabs = [];
     configTabs = [];
@@ -719,6 +779,7 @@
   }
 
   async function signOutGitHub() {
+    resetAvatars();
     githubStatus = await GitHubService.SignOut().catch(() => githubStatus);
   }
 </script>
@@ -886,6 +947,9 @@
         selectedStash = "";
         selectedHash = hash;
       }}
+      showAvatars={!!githubStatus?.signedIn}
+      avatars={authorAvatars}
+      onNeedAvatars={requestCommitAvatars}
     />
     {/key}
       </div>

@@ -72,6 +72,9 @@ type Store struct {
 	httpClient   *http.Client
 	oauthBaseURL string
 	apiBaseURL   string
+
+	avatarMu sync.Mutex
+	avatars  *avatarMemoryCache
 }
 
 // NewStore creates a GitHub auth store persisted at filePath.
@@ -114,6 +117,7 @@ func (s *Store) MarkPrompted() AccountStatus {
 	st := s.readLocked()
 	st.Prompted = true
 	s.writeLocked(st)
+	s.resetAvatarCache()
 	return s.toStatus(st)
 }
 
@@ -138,6 +142,7 @@ func (s *Store) SignOut() AccountStatus {
 	st.AvatarURL = ""
 	st.Prompted = true
 	s.writeLocked(st)
+	s.resetAvatarCache()
 	return s.toStatus(st)
 }
 
@@ -396,6 +401,7 @@ func (s *Store) SignInWithToken(ctx context.Context, rawToken string) (AccountSt
 	st.AvatarURL = user.AvatarURL
 	st.Prompted = true
 	s.writeLocked(st)
+	s.resetAvatarCache()
 	return s.toStatus(st), nil
 }
 

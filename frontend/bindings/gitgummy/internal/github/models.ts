@@ -15,6 +15,16 @@ export interface AccountStatus {
 }
 
 /**
+ * CommitAuthorQuery identifies one unique commit author in a repository.
+ */
+export interface CommitAuthorQuery {
+    "key": string;
+    "name": string;
+    "email": string;
+    "sampleHash": string;
+}
+
+/**
  * DeviceCodeChallenge holds the one-time code and verification URL shown to the user.
  */
 export interface DeviceCodeChallenge {

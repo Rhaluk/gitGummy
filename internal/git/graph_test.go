@@ -28,7 +28,7 @@ func newTestRepo(t *testing.T) (string, func(args ...string) string) {
 	return dir, run
 }
 
-type logLine struct{ hash, parents, time, author, subject string }
+type logLine struct{ hash, parents, time, author, email, subject string }
 
 func parseLines(t *testing.T, out string) []logLine {
 	t.Helper()
@@ -37,11 +37,11 @@ func parseLines(t *testing.T, out string) []logLine {
 		if l == "" {
 			continue
 		}
-		f := strings.SplitN(l, "\t", 5)
-		if len(f) != 5 {
+		f := strings.SplitN(l, "\t", 6)
+		if len(f) != 6 {
 			t.Fatalf("bad line %q", l)
 		}
-		lines = append(lines, logLine{f[0], f[1], f[2], f[3], f[4]})
+		lines = append(lines, logLine{f[0], f[1], f[2], f[3], f[4], f[5]})
 	}
 	return lines
 }
@@ -76,7 +76,7 @@ func TestGetCommitLogAllRefs(t *testing.T) {
 	pos := map[string]int{}
 	for i, l := range lines {
 		pos[l.hash] = i
-		if l.author != "Test User" || l.time != "1767323045" {
+		if l.author != "Test User" || l.email != "test@example.com" || l.time != "1767323045" {
 			t.Fatalf("bad fields: %+v", l)
 		}
 	}

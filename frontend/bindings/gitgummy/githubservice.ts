@@ -50,6 +50,14 @@ export function OpenGitHubURL(targetURL: string): $CancellablePromise<void> {
 }
 
 /**
+ * ResolveCommitAvatars resolves GitHub profile avatar URLs for commit authors in repoPath
+ * when the user is signed in to GitHub.
+ */
+export function ResolveCommitAvatars(repoPath: string, queries: github$0.CommitAuthorQuery[] | null): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(2416041023, repoPath, queries);
+}
+
+/**
  * SaveClientID updates the GitHub OAuth App Client ID used for Device Flow.
  */
 export function SaveClientID(clientID: string): $CancellablePromise<github$0.AccountStatus> {

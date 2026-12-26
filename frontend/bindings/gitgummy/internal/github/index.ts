@@ -3,5 +3,6 @@
 
 export type {
     AccountStatus,
+    CommitAuthorQuery,
     DeviceCodeChallenge
 } from "./models.js";
