@@ -6,7 +6,15 @@
   import type { Ref, RefsInfo, Remote, RepoConfigFile, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
   import { authorAvatarKey, parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
+  import {
+    formatNotificationReason,
+    type ActivityLevel,
+    type ActivityNotification,
+    type GitHubNotification,
+    type ToastItem,
+  } from "./lib/notifications";
   import TitleBar from "./lib/layout/TitleBar.svelte";
+  import ToastStack from "./lib/layout/ToastStack.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
   import Sidebar from "./lib/layout/Sidebar.svelte";
   import CommitList from "./lib/layout/CommitList.svelte";
@@ -44,6 +52,17 @@
   let recentRepos = $state<string[]>([]);
   let githubStatus = $state<AccountStatus | null>(null);
   let githubModalOpen = $state(false);
+  let notificationsOpen = $state(false);
+  let githubNotifications = $state<GitHubNotification[]>([]);
+  let activityNotifications = $state<ActivityNotification[]>([]);
+  let loadingNotifications = $state(false);
+  let notificationsError = $state("");
+  let toasts = $state<ToastItem[]>([]);
+  let nextActivityId = 1;
+  let nextToastId = 1;
+  let lastNotifFetchMs = 0;
+  let seededGitHubNotifs = false;
+  const seenGitHubUnreadIds = new Set<string>();
   let authorAvatars = $state.raw<Record<string, string>>({});
   const inflightAvatars = new Set<string>();
   let avatarEpoch = 0;
@@ -152,6 +171,8 @@
     if (sessionReady) void GitService.SaveSession({ tabs: paths, active });
   });
   const branch = $derived(refsInfo?.branch || (refsInfo?.head ? "detached HEAD" : ""));
+  const topUnreadGitHub = $derived(githubNotifications.find((n) => n.unread));
+  const unreadPreview = $derived(topUnreadGitHub ? `${topUnreadGitHub.repo}: ${topUnreadGitHub.title}` : "");
   const status = $derived(
     syncNote ||
       (loading
@@ -160,6 +181,116 @@
           ? `Loading history... ${commits.length.toLocaleString()} commits so far`
           : repoPath || "Ready"),
   );
+
+  function dismissToast(id: number) {
+    toasts = toasts.filter((t) => t.id !== id);
+  }
+
+  function pushToast(
+    level: ActivityLevel,
+    title: string,
+    opts?: { detail?: string; actionLabel?: string; onAction?: () => void },
+  ) {
+    const id = nextToastId++;
+    toasts = [...toasts.slice(-2), { id, level, title, detail: opts?.detail, actionLabel: opts?.actionLabel, onAction: opts?.onAction }];
+    const ttl = level === "error" ? 6000 : 3500;
+    setTimeout(() => dismissToast(id), ttl);
+  }
+
+  function recordActivity(
+    level: ActivityLevel,
+    title: string,
+    opts?: { detail?: string; repo?: string; toast?: boolean },
+  ) {
+    const item: ActivityNotification = {
+      id: nextActivityId++,
+      level,
+      title,
+      detail: opts?.detail,
+      repo: opts?.repo ?? (repoName || undefined),
+      time: Math.floor(Date.now() / 1000),
+      unread: level === "error",
+    };
+    activityNotifications = [item, ...activityNotifications].slice(0, 60);
+    if (opts?.toast !== false) {
+      pushToast(
+        level,
+        title,
+        level === "error"
+          ? { detail: opts?.detail, actionLabel: "Details", onAction: () => (notificationsOpen = true) }
+          : { detail: opts?.detail },
+      );
+    }
+  }
+
+  async function refreshGitHubNotifications(announceNew = false) {
+    if (!githubStatus?.signedIn || loadingNotifications) return;
+    loadingNotifications = true;
+    lastNotifFetchMs = Date.now();
+    try {
+      const list = (await GitHubService.ListNotifications(30)) ?? [];
+      notificationsError = "";
+      githubNotifications = list;
+      const freshUnread: GitHubNotification[] = [];
+      for (const n of list) {
+        if (n.unread && !seenGitHubUnreadIds.has(n.id)) {
+          seenGitHubUnreadIds.add(n.id);
+          if (seededGitHubNotifs && announceNew) freshUnread.push(n);
+        }
+      }
+      seededGitHubNotifs = true;
+      if (freshUnread.length === 1) {
+        const n = freshUnread[0];
+        pushToast("info", n.title, {
+          detail: `${n.repo} · ${formatNotificationReason(n.reason)}`,
+          actionLabel: "Open",
+          onAction: () => void openGitHubNotification(n),
+        });
+      } else if (freshUnread.length > 1) {
+        pushToast("info", `${freshUnread.length} new GitHub notifications`, {
+          detail: `${freshUnread[0].repo}: ${freshUnread[0].title}`,
+          actionLabel: "View",
+          onAction: () => (notificationsOpen = true),
+        });
+      }
+    } catch (err) {
+      notificationsError = err instanceof Error ? err.message : String(err);
+    } finally {
+      loadingNotifications = false;
+    }
+  }
+
+  async function openGitHubNotification(item: GitHubNotification) {
+    if (item.unread) {
+      githubNotifications = githubNotifications.map((n) => (n.id === item.id ? { ...n, unread: false } : n));
+      void GitHubService.MarkNotificationRead(item.id).catch(() => {});
+    }
+    if (item.webUrl) {
+      await GitHubService.OpenGitHubURL(item.webUrl).catch(() => {});
+    }
+  }
+
+  function markGitHubNotificationRead(id: string) {
+    githubNotifications = githubNotifications.map((n) => (n.id === id ? { ...n, unread: false } : n));
+    void GitHubService.MarkNotificationRead(id).catch(() => {});
+  }
+
+  function markAllNotificationsRead() {
+    const hadGitHubUnread = githubNotifications.some((n) => n.unread);
+    githubNotifications = githubNotifications.map((n) => (n.unread ? { ...n, unread: false } : n));
+    activityNotifications = activityNotifications.map((a) => (a.unread ? { ...a, unread: false } : a));
+    if (hadGitHubUnread && githubStatus?.signedIn) {
+      void GitHubService.MarkAllNotificationsRead().catch(() => {});
+    }
+  }
+
+  function markActivityRead(id: number) {
+    activityNotifications = activityNotifications.map((a) => (a.id === id ? { ...a, unread: false } : a));
+  }
+
+  function clearActivityNotifications() {
+    activityNotifications = [];
+  }
 
   onMount(() => {
     GitService.GetOS()
@@ -172,9 +303,17 @@
         // On first launch (not signed in and never prompted yet), ask to authorize GitHub.
         if (!st.signedIn && !st.prompted) {
           githubModalOpen = true;
+        } else if (st.signedIn) {
+          void refreshGitHubNotifications(false);
         }
       })
       .catch(() => {});
+
+    const pollTimer = setInterval(() => {
+      if (githubStatus?.signedIn) {
+        void refreshGitHubNotifications(true);
+      }
+    }, 60_000);
 
     void restoreSession();
 
@@ -187,6 +326,7 @@
     });
 
     return () => {
+      clearInterval(pollTimer);
       offSelect();
       offOpen();
       offRecent();
@@ -497,6 +637,7 @@
     activeView = activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView) ? activeView : "history";
     selectedHash = newHash;
     await refreshWork();
+    recordActivity("success", `Updated commit message (${newHash.slice(0, 7)})`);
   }
 
   async function afterCommit(push: boolean) {
@@ -509,8 +650,15 @@
     changesOpen = false;
     selectedHash = refsInfo?.head ?? "";
     if (push) {
-      if (remotes.length === 0) error = "Committed, but this repository has no remote to push to";
-      else await executePush(pushRemote || remotes[0]);
+      if (remotes.length === 0) {
+        error = "Committed, but this repository has no remote to push to";
+        recordActivity("error", "Committed, but no remote is configured to push");
+      } else {
+        recordActivity("success", `Committed on ${branch || "HEAD"}`, { toast: false });
+        await executePush(pushRemote || remotes[0]);
+      }
+    } else {
+      recordActivity("success", `Committed on ${branch || "HEAD"}`);
     }
   }
 
@@ -542,6 +690,13 @@
     }
   }
 
+  function onWindowFocus() {
+    void refreshWork();
+    if (githubStatus?.signedIn && Date.now() - lastNotifFetchMs > 25_000) {
+      void refreshGitHubNotifications(true);
+    }
+  }
+
   async function handlePull() {
     if (!repoPath || syncing) return;
     syncing = true;
@@ -549,12 +704,15 @@
     error = "";
     try {
       const out = await GitService.PullRepo(repoPath, pullRemote);
-      syncNote = out ? out.split("\n")[0] : "Pull completed";
+      const summary = out ? out.split("\n")[0] : `Pulled from ${pullRemote || "remote"}`;
+      syncNote = summary;
+      recordActivity("success", summary);
       await loadGraph(repoPath);
       void refreshWork();
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
+      recordActivity("error", `Pull failed${pullRemote ? ` (${pullRemote})` : ""}`, { detail: error });
     } finally {
       syncing = false;
     }
@@ -564,18 +722,22 @@
   async function runAction(note: string, action: () => Promise<string | void>): Promise<boolean> {
     if (!repoPath || syncing) return false;
     const path = repoPath;
+    const targetRepoName = folderName(path);
     syncing = true;
     syncNote = note;
     error = "";
     try {
       const out = await action();
-      syncNote = (out && out.split("\n")[0]) || "";
+      const summary = (out && out.split("\n")[0]) || "";
+      syncNote = summary;
+      if (summary) recordActivity("success", summary, { repo: targetRepoName });
       await loadGraph(path);
       await refreshWork();
       return true;
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
+      recordActivity("error", note.replace(/\.\.\.$/, " failed"), { detail: error, repo: targetRepoName });
       return false;
     } finally {
       syncing = false;
@@ -725,6 +887,7 @@
     error = "";
     if (remotes.length === 0) {
       error = "No remotes configured for this repository";
+      recordActivity("error", error);
       return;
     }
     if (!pushRemote && remotes.length > 1) {
@@ -742,12 +905,15 @@
     error = "";
     try {
       const out = await GitService.PushRepo(repoPath, remote);
-      syncNote = out ? out.split("\n")[0] : `Pushed to ${remote}`;
+      const summary = out ? out.split("\n")[0] : `Pushed to ${remote}`;
+      syncNote = summary;
+      recordActivity("success", `Pushed to ${remote}`, { detail: out && out.split("\n")[0] !== `Pushed to ${remote}` ? out.split("\n")[0] : undefined });
       await loadGraph(repoPath);
       void refreshWork();
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
+      recordActivity("error", `Push to ${remote} failed`, { detail: error });
     } finally {
       syncing = false;
     }
@@ -780,11 +946,16 @@
 
   async function signOutGitHub() {
     resetAvatars();
+    githubNotifications = [];
+    notificationsError = "";
+    seededGitHubNotifs = false;
+    seenGitHubUnreadIds.clear();
     githubStatus = await GitHubService.SignOut().catch(() => githubStatus);
+    recordActivity("info", "Signed out of GitHub", { repo: "GitHub" });
   }
 </script>
 
-<svelte:window onfocus={refreshWork} onkeydown={onGlobalKey} />
+<svelte:window onfocus={onWindowFocus} onkeydown={onGlobalKey} />
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar
@@ -797,12 +968,24 @@
     {isMac}
     {recentRepos}
     {githubStatus}
+    activeRepoName={repoName}
+    {githubNotifications}
+    {activityNotifications}
+    {loadingNotifications}
+    {notificationsError}
+    bind:notificationsOpen
     onOpen={openRepo}
     onOpenPath={openRepoPath}
     onClearRecent={clearRecent}
     onOpenGitHubAuth={() => (githubModalOpen = true)}
     onSignOutGitHub={signOutGitHub}
     onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
+    onRefreshNotifications={() => void refreshGitHubNotifications(true)}
+    onOpenGitHubNotification={(item) => void openGitHubNotification(item)}
+    onMarkGitHubNotificationRead={markGitHubNotificationRead}
+    onMarkAllNotificationsRead={markAllNotificationsRead}
+    onClearActivity={clearActivityNotifications}
+    onMarkActivityRead={markActivityRead}
   />
   <Toolbar
     {repoName}
@@ -1010,11 +1193,19 @@
         githubStatus = next;
         githubModalOpen = false;
         syncNote = `Signed in to GitHub as @${next.login}`;
+        recordActivity("success", `Signed in to GitHub as @${next.login}`, { repo: "GitHub" });
+        void refreshGitHubNotifications(false);
       }}
       onClose={closeGitHubModal}
     />
   {/if}
-  <StatusBar {status} commitCount={commits.length} />
+  <ToastStack {toasts} onDismiss={dismissToast} />
+  <StatusBar
+    {status}
+    commitCount={commits.length}
+    {unreadPreview}
+    onOpenNotifications={() => (notificationsOpen = true)}
+  />
 </div>
 
 <Splash />

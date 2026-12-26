@@ -216,3 +216,33 @@ func (g *GitHubService) ResolveCommitAvatars(repoPath string, queries []github.C
 	defer cancel()
 	return g.store.ResolveCommitAvatars(ctx, remoteURLs, queries)
 }
+
+// ListNotifications fetches recent GitHub notifications for the signed-in user.
+func (g *GitHubService) ListNotifications(limit int) ([]github.NotificationItem, error) {
+	if g.store == nil {
+		return []github.NotificationItem{}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return g.store.ListNotifications(ctx, limit)
+}
+
+// MarkNotificationRead marks a single GitHub notification thread as read.
+func (g *GitHubService) MarkNotificationRead(threadID string) error {
+	if g.store == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return g.store.MarkNotificationRead(ctx, threadID)
+}
+
+// MarkAllNotificationsRead marks all GitHub notifications as read.
+func (g *GitHubService) MarkAllNotificationsRead() error {
+	if g.store == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return g.store.MarkAllNotificationsRead(ctx)
+}

@@ -33,3 +33,29 @@ export interface DeviceCodeChallenge {
     "expiresIn": number;
     "interval": number;
 }
+
+/**
+ * NotificationItem represents a GitHub notification normalized for the UI.
+ */
+export interface NotificationItem {
+    "id": string;
+    "unread": boolean;
+    "reason": string;
+
+    /**
+     * "PullRequest", "Issue", "Release", "Commit", "CheckSuite", etc.
+     */
+    "kind": string;
+    "title": string;
+
+    /**
+     * "owner/repo"
+     */
+    "repo": string;
+    "webUrl": string;
+
+    /**
+     * unix seconds
+     */
+    "updatedAt": number;
+}

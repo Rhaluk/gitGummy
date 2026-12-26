@@ -26,8 +26,8 @@ const DefaultClientID = "Ov23liMaFJQpmPrFKhxV"
 // Do NOT hardcode a raw secret here in git; put it in the gitignored .env file instead.
 var DefaultClientSecret = ""
 
-// DefaultScopes grants repository access (needed for releases/assets & PRs) and user profile read.
-const DefaultScopes = "repo read:user"
+// DefaultScopes grants repository access, user profile read, and GitHub notifications sync.
+const DefaultScopes = "repo read:user notifications"
 
 var (
 	ErrMissingClientID = errors.New("GitHub OAuth Client ID is required")

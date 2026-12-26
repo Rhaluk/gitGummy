@@ -3,6 +3,8 @@
   import { tick } from "svelte";
   import { folderName } from "../format";
   import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
+  import type { ActivityNotification, GitHubNotification } from "../notifications";
+  import NotificationsMenu from "./NotificationsMenu.svelte";
   import IconGitHub from "~icons/codicon/github-inverted";
   import IconLogOut from "~icons/lucide/log-out";
   import IconExternal from "~icons/lucide/external-link";
@@ -26,12 +28,24 @@
     isMac = true,
     recentRepos = [],
     githubStatus = null,
+    activeRepoName = "",
+    githubNotifications = [],
+    activityNotifications = [],
+    loadingNotifications = false,
+    notificationsError = "",
+    notificationsOpen = $bindable(false),
     onOpen,
     onOpenPath,
     onClearRecent,
     onOpenGitHubAuth,
     onSignOutGitHub,
     onOpenGitHubProfile,
+    onRefreshNotifications = () => {},
+    onOpenGitHubNotification = () => {},
+    onMarkGitHubNotificationRead = () => {},
+    onMarkAllNotificationsRead = () => {},
+    onClearActivity = () => {},
+    onMarkActivityRead = () => {},
   }: {
     tabs?: { id: number; title: string; subtitle?: string; path: string }[];
     activeId?: number;
@@ -43,12 +57,24 @@
     isMac?: boolean;
     recentRepos?: string[];
     githubStatus?: AccountStatus | null;
+    activeRepoName?: string;
+    githubNotifications?: GitHubNotification[];
+    activityNotifications?: ActivityNotification[];
+    loadingNotifications?: boolean;
+    notificationsError?: string;
+    notificationsOpen?: boolean;
     onOpen: () => void;
     onOpenPath: (path: string) => void;
     onClearRecent: () => void;
     onOpenGitHubAuth: () => void;
     onSignOutGitHub: () => void;
     onOpenGitHubProfile: (login: string) => void;
+    onRefreshNotifications?: () => void;
+    onOpenGitHubNotification?: (item: GitHubNotification) => void;
+    onMarkGitHubNotificationRead?: (id: string) => void;
+    onMarkAllNotificationsRead?: () => void;
+    onClearActivity?: () => void;
+    onMarkActivityRead?: (id: number) => void;
   } = $props();
 
   // ---- Reordering tabs by dragging ----
@@ -145,6 +171,12 @@
   let menuContainer: HTMLDivElement | undefined = $state();
   let accountOpen = $state(false);
   let accountContainer: HTMLDivElement | undefined = $state();
+  let notifContainer: HTMLDivElement | undefined = $state();
+
+  const unreadCount = $derived(
+    githubNotifications.filter((n) => n.unread).length + activityNotifications.filter((a) => a.unread).length,
+  );
+  const hasUnreadError = $derived(activityNotifications.some((a) => a.unread && a.level === "error"));
 
   function handleWindowPointerDown(e: PointerEvent) {
     if (listOpen && listContainer && !listContainer.contains(e.target as Node)) listOpen = false;
@@ -154,6 +186,9 @@
     if (accountOpen && accountContainer && !accountContainer.contains(e.target as Node)) {
       accountOpen = false;
     }
+    if (notificationsOpen && notifContainer && !notifContainer.contains(e.target as Node)) {
+      notificationsOpen = false;
+    }
   }
 
   function handleWindowKeyDown(e: KeyboardEvent) {
@@ -161,6 +196,7 @@
     menuOpen = false;
     listOpen = false;
     accountOpen = false;
+    notificationsOpen = false;
   }
 
   function selectRecent(path: string) {
@@ -315,9 +351,59 @@
   <div class="flex-1"></div>
 
   <div class="no-drag flex shrink-0 items-center gap-1 text-app-muted">
-    <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Notifications">
-      <IconBell class="size-4" />
-    </button>
+    <div class="relative" bind:this={notifContainer}>
+      <button
+        type="button"
+        class="relative rounded p-1.5 transition-colors hover:bg-app-hover hover:text-app-text {notificationsOpen
+          ? 'bg-app-hover text-app-text'
+          : ''}"
+        title={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+        aria-haspopup="dialog"
+        aria-expanded={notificationsOpen}
+        onclick={() => {
+          notificationsOpen = !notificationsOpen;
+          if (notificationsOpen && githubStatus?.signedIn) {
+            onRefreshNotifications();
+          }
+        }}
+      >
+        <IconBell class="size-4" />
+        {#if unreadCount > 0}
+          <span
+            class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-sans text-[9px] leading-none font-bold text-white shadow {hasUnreadError
+              ? 'bg-red-500'
+              : 'bg-app-accent'}"
+          >
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        {/if}
+      </button>
+
+      {#if notificationsOpen}
+        <NotificationsMenu
+          signedIn={!!githubStatus?.signedIn}
+          {activeRepoName}
+          githubItems={githubNotifications}
+          activityItems={activityNotifications}
+          loadingGitHub={loadingNotifications}
+          githubError={notificationsError}
+          onRefreshGitHub={onRefreshNotifications}
+          onOpenGitHubItem={(item) => {
+            notificationsOpen = false;
+            onOpenGitHubNotification(item);
+          }}
+          onMarkGitHubRead={onMarkGitHubNotificationRead}
+          onMarkAllRead={onMarkAllNotificationsRead}
+          onClearActivity={onClearActivity}
+          onMarkActivityRead={onMarkActivityRead}
+          onSignInGitHub={() => {
+            notificationsOpen = false;
+            onOpenGitHubAuth();
+          }}
+        />
+      {/if}
+    </div>
+
     <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Settings">
       <IconSettings class="size-4" />
     </button>

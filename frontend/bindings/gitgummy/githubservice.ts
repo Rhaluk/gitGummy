@@ -43,6 +43,27 @@ export function GetStatus(): $CancellablePromise<github$0.AccountStatus> {
 }
 
 /**
+ * ListNotifications fetches recent GitHub notifications for the signed-in user.
+ */
+export function ListNotifications(limit: number): $CancellablePromise<github$0.NotificationItem[] | null> {
+    return $Call.ByID(2474843874, limit);
+}
+
+/**
+ * MarkAllNotificationsRead marks all GitHub notifications as read.
+ */
+export function MarkAllNotificationsRead(): $CancellablePromise<void> {
+    return $Call.ByID(3650433610);
+}
+
+/**
+ * MarkNotificationRead marks a single GitHub notification thread as read.
+ */
+export function MarkNotificationRead(threadID: string): $CancellablePromise<void> {
+    return $Call.ByID(4046848360, threadID);
+}
+
+/**
  * OpenGitHubURL opens a github.com URL in the user's system browser.
  */
 export function OpenGitHubURL(targetURL: string): $CancellablePromise<void> {

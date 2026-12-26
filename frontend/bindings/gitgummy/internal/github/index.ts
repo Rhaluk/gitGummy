@@ -4,5 +4,6 @@
 export type {
     AccountStatus,
     CommitAuthorQuery,
-    DeviceCodeChallenge
+    DeviceCodeChallenge,
+    NotificationItem
 } from "./models.js";
