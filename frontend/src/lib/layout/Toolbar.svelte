@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Component } from "svelte";
   import type { Ref, RepoConfigFile, Worktree } from "../../../bindings/gitgummy/internal/git/models";
+  import { tooltip } from "../tooltip";
   import BranchMenu from "./BranchMenu.svelte";
   import IconFileCog from "~icons/lucide/file-cog";
   import IconCheck from "~icons/lucide/check";
@@ -98,7 +99,7 @@
     if (await onBranch(name, branchCheckout)) openMenu = null;
   }
 
-  type Action = { label: string; icon: Component; disabled?: boolean; title?: string; onclick?: () => void };
+  type Action = { label: string; icon: Component; disabled?: boolean; title?: string; shortcut?: string; onclick?: () => void };
 
   let openMenu = $state<"pull" | "push" | "branch" | "switch" | "files" | null>(null);
   let pullGroupEl: HTMLDivElement | undefined = $state();
@@ -132,7 +133,7 @@
 {#snippet actionButton(a: Action)}
   <button
     disabled={a.disabled}
-    title={a.title}
+    use:tooltip={a.title || a.shortcut ? { label: a.title || a.label, shortcut: a.shortcut } : null}
     onclick={a.onclick}
     class="flex w-14 flex-col items-center gap-1 rounded py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
   >
@@ -153,7 +154,7 @@
     <button
       disabled={!repoName || syncing}
       onclick={onRun}
-      title={selectedRemote ? `${label} (${selectedRemote})` : label}
+      use:tooltip={{ label: selectedRemote ? `${label} (${selectedRemote})` : label }}
       class="flex w-12 flex-col items-center gap-1 rounded-l py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
     >
       <span class="text-[11px] text-current opacity-80">{label}</span>
@@ -162,7 +163,7 @@
     <button
       disabled={!repoName || syncing || remotes.length === 0}
       onclick={() => (openMenu = openMenu === kind ? null : kind)}
-      title={selectedRemote ? `Remote: ${selectedRemote}` : "Select remote"}
+      use:tooltip={{ label: selectedRemote ? `Select ${label.toLowerCase()} remote (${selectedRemote})` : "Select remote" }}
       class="flex items-center rounded-r px-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:text-app-muted/40 disabled:hover:bg-transparent"
     >
       <IconChevronDown class="size-3.5" />
@@ -338,7 +339,8 @@
       label: "Terminal",
       icon: IconTerminal,
       disabled: !repoName,
-      title: terminalShortcut ? `Toggle terminal (${terminalShortcut})` : "Toggle terminal",
+      title: "Toggle terminal",
+      shortcut: terminalShortcut,
       onclick: onTerminal,
     })}
   </div>
@@ -347,7 +349,8 @@
     label: "Search",
     icon: IconSearch,
     disabled: !repoName,
-    title: searchShortcut ? `Search commits (${searchShortcut})` : "Search commits",
+    title: "Search commits",
+    shortcut: searchShortcut,
     onclick: onSearch,
   })}
 </div>

@@ -2,6 +2,7 @@
   import { flip } from "svelte/animate";
   import { tick } from "svelte";
   import { folderName } from "../format";
+  import { tooltip } from "../tooltip";
   import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
   import type { ActivityNotification, GitHubNotification } from "../notifications";
   import NotificationsMenu from "./NotificationsMenu.svelte";
@@ -216,7 +217,7 @@
 >
   <button
     class="no-drag mr-1 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-    title="Open repository"
+    use:tooltip={{ label: "Open repository", shortcut: isMac ? "⌘O" : "Ctrl+O" }}
     onclick={onOpen}
   >
     <IconFolderOpen class="size-4" />
@@ -346,7 +347,7 @@
 
   <button
     class="no-drag ml-1 shrink-0 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-    title="New tab"
+    use:tooltip={{ label: "New tab" }}
     onclick={onNewTab}
   >
     <IconPlus class="size-4" />
@@ -361,7 +362,7 @@
         class="relative rounded p-1.5 transition-colors hover:bg-app-hover hover:text-app-text {notificationsOpen
           ? 'bg-app-hover text-app-text'
           : ''}"
-        title={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+        use:tooltip={{ label: unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications" }}
         aria-haspopup="dialog"
         aria-expanded={notificationsOpen}
         onclick={() => {
@@ -411,7 +412,7 @@
     <button
       type="button"
       class="rounded p-1.5 hover:bg-app-hover hover:text-app-text"
-      title={settingsShortcut ? `Settings (${settingsShortcut})` : "Settings"}
+      use:tooltip={{ label: "Settings", shortcut: settingsShortcut }}
       onclick={onOpenSettings}
     >
       <IconSettings class="size-4" />

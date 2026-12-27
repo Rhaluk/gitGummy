@@ -22,6 +22,7 @@
   } from "./lib/settings";
   import TitleBar from "./lib/layout/TitleBar.svelte";
   import ToastStack from "./lib/layout/ToastStack.svelte";
+  import TooltipHost from "./lib/layout/TooltipHost.svelte";
   import SettingsModal, { type SettingsTab } from "./lib/layout/SettingsModal.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
   import Sidebar from "./lib/layout/Sidebar.svelte";
@@ -1262,6 +1263,7 @@
     />
   {/if}
   <ToastStack {toasts} onDismiss={dismissToast} />
+  <TooltipHost />
   <StatusBar
     {status}
     commitCount={commits.length}

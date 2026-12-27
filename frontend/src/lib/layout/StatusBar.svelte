@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tooltip } from "../tooltip";
   import IconMessage from "~icons/lucide/message-square";
   import IconBell from "~icons/lucide/bell";
   import IconCommits from "~icons/lucide/git-commit-horizontal";
@@ -25,7 +26,7 @@
     <button
       type="button"
       class="flex max-w-80 min-w-0 items-center gap-1.5 truncate rounded px-1.5 py-0.5 text-left text-app-text hover:bg-app-hover"
-      title={unreadPreview}
+      use:tooltip={{ label: unreadPreview, placement: "top" }}
       onclick={onOpenNotifications}
     >
       <IconBell class="size-3.5 shrink-0 text-app-accent" />
@@ -40,7 +41,7 @@
   <button
     type="button"
     class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-    title="Keyboard shortcuts"
+    use:tooltip={{ label: "Keyboard shortcuts", placement: "top" }}
     onclick={onOpenShortcuts}
   >
     <IconKeyboard class="size-3.5" />

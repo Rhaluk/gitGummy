@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { PathSuggestion } from "../../../bindings/gitgummy/internal/git/models";
+  import { tooltip } from "../tooltip";
   import {
     DEFAULT_SHORTCUTS,
     formatShortcut,
@@ -767,7 +768,7 @@
         class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 py-1 {panelOpen
           ? 'bg-app-hover text-app-text'
           : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-        title="Toggle suggestions panel ({toggleShortcut})"
+        use:tooltip={{ label: "Toggle suggestions panel", shortcut: toggleShortcut }}
         onclick={() => togglePanel()}
       >
         {#if panelOpen}
@@ -784,7 +785,7 @@
       <button
         type="button"
         class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
-        title="Rescan repository files"
+        use:tooltip={{ label: "Rescan repository files" }}
         onclick={refreshPaths}
       >
         <IconRefresh class="size-3.5 shrink-0" />
@@ -795,7 +796,7 @@
         <button
           type="button"
           class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-app-border px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
-          title="Discard unsaved edits"
+          use:tooltip={{ label: "Discard unsaved edits" }}
           onclick={revert}
         >
           <IconRotateCcw class="size-3.5 shrink-0" />
@@ -807,7 +808,7 @@
         type="button"
         disabled={saving || loading || (!dirty && fileExists)}
         class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-app-accent px-3 py-1 font-medium text-white hover:brightness-110 disabled:opacity-40"
-        title="Save file ({saveShortcut})"
+        use:tooltip={{ label: "Save file", shortcut: saveShortcut }}
         onclick={save}
       >
         <IconSave class="size-3.5 shrink-0" />
@@ -936,7 +937,7 @@
           <button
             type="button"
             class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-            title="Hide suggestions panel ({toggleShortcut})"
+            use:tooltip={{ label: "Hide suggestions panel", shortcut: toggleShortcut, placement: "top" }}
             onclick={() => togglePanel(false)}
           >
             <IconChevronDown class="size-3.5" />
