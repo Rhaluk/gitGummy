@@ -13,8 +13,16 @@
     type GitHubNotification,
     type ToastItem,
   } from "./lib/notifications";
+  import {
+    formatShortcut,
+    loadSettings,
+    matchesShortcut,
+    saveSettings,
+    type AppSettings,
+  } from "./lib/settings";
   import TitleBar from "./lib/layout/TitleBar.svelte";
   import ToastStack from "./lib/layout/ToastStack.svelte";
+  import SettingsModal, { type SettingsTab } from "./lib/layout/SettingsModal.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
   import Sidebar from "./lib/layout/Sidebar.svelte";
   import CommitList from "./lib/layout/CommitList.svelte";
@@ -52,6 +60,9 @@
   let recentRepos = $state<string[]>([]);
   let githubStatus = $state<AccountStatus | null>(null);
   let githubModalOpen = $state(false);
+  let settings = $state<AppSettings>(loadSettings());
+  let settingsOpen = $state(false);
+  let settingsTab = $state<SettingsTab>("appearance");
   let notificationsOpen = $state(false);
   let githubNotifications = $state<GitHubNotification[]>([]);
   let activityNotifications = $state<ActivityNotification[]>([]);
@@ -182,6 +193,15 @@
           : repoPath || "Ready"),
   );
 
+  $effect(() => {
+    saveSettings(settings);
+  });
+
+  function openSettings(tab: SettingsTab = "appearance") {
+    settingsTab = tab;
+    settingsOpen = true;
+  }
+
   function dismissToast(id: number) {
     toasts = toasts.filter((t) => t.id !== id);
   }
@@ -191,6 +211,7 @@
     title: string,
     opts?: { detail?: string; actionLabel?: string; onAction?: () => void },
   ) {
+    if (!settings.showToasts) return;
     const id = nextToastId++;
     toasts = [...toasts.slice(-2), { id, level, title, detail: opts?.detail, actionLabel: opts?.actionLabel, onAction: opts?.onAction }];
     const ttl = level === "error" ? 6000 : 3500;
@@ -292,6 +313,17 @@
     activityNotifications = [];
   }
 
+    // GitHub notification background polling obeys settings.notificationPollSeconds (0 = manual only).
+  $effect(() => {
+    const seconds = settings.notificationPollSeconds;
+    const signedIn = !!githubStatus?.signedIn;
+    if (!signedIn || seconds <= 0) return;
+    const timer = setInterval(() => {
+      void refreshGitHubNotifications(true);
+    }, seconds * 1000);
+    return () => clearInterval(timer);
+  });
+
   onMount(() => {
     GitService.GetOS()
       .then((os) => (isMac = os === "darwin"))
@@ -309,12 +341,6 @@
       })
       .catch(() => {});
 
-    const pollTimer = setInterval(() => {
-      if (githubStatus?.signedIn) {
-        void refreshGitHubNotifications(true);
-      }
-    }, 60_000);
-
     void restoreSession();
 
     const offSelect = Events.On("repo:select", () => void openRepo());
@@ -325,8 +351,10 @@
       recentRepos = ev.data ?? [];
     });
 
+    window.addEventListener("keydown", onGlobalKey, true);
+
     return () => {
-      clearInterval(pollTimer);
+      window.removeEventListener("keydown", onGlobalKey, true);
       offSelect();
       offOpen();
       offRecent();
@@ -348,10 +376,24 @@
   }
 
   function onGlobalKey(e: KeyboardEvent) {
-    // Cmd+F (Ctrl+F elsewhere); leave it to the terminal when it has focus.
-    if (e.key.toLowerCase() === "f" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+    if (settingsOpen) return;
+    if (matchesShortcut(e, settings.shortcuts.openSettings, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      openSettings("appearance");
+      return;
+    }
+    if (matchesShortcut(e, settings.shortcuts.toggleTerminal, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleTerminal();
+      return;
+    }
+    // Search commits (default Cmd+F / Ctrl+F); leave it to the terminal when it has focus.
+    if (matchesShortcut(e, settings.shortcuts.search, isMac)) {
       if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return;
       e.preventDefault();
+      e.stopPropagation();
       openSearch();
     }
   }
@@ -490,7 +532,7 @@
 
   // Pre-warm avatars for the top commits whenever signed in to GitHub.
   $effect(() => {
-    if (!githubStatus?.signedIn || !repoPath || commits.length === 0) return;
+    if (!githubStatus?.signedIn || !settings.showGraphAvatars || !repoPath || commits.length === 0) return;
     const known = authorAvatars;
     const topLimit = Math.min(commits.length, 250);
     const batch: CommitAuthorQuery[] = [];
@@ -955,7 +997,7 @@
   }
 </script>
 
-<svelte:window onfocus={onWindowFocus} onkeydown={onGlobalKey} />
+<svelte:window onfocus={onWindowFocus} />
 
 <div class="flex h-full flex-col bg-app-bg text-app-text">
   <TitleBar
@@ -980,6 +1022,8 @@
     onOpenGitHubAuth={() => (githubModalOpen = true)}
     onSignOutGitHub={signOutGitHub}
     onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
+    onOpenSettings={() => openSettings("appearance")}
+    settingsShortcut={formatShortcut(settings.shortcuts.openSettings, isMac)}
     onRefreshNotifications={() => void refreshGitHubNotifications(true)}
     onOpenGitHubNotification={(item) => void openGitHubNotification(item)}
     onMarkGitHubNotificationRead={markGitHubNotificationRead}
@@ -1013,6 +1057,8 @@
     onSwitchBranch={switchBranch}
     onOpenBranchTab={openBranchTab}
     onOpenConfigFile={openConfigFile}
+    terminalShortcut={formatShortcut(settings.shortcuts.toggleTerminal, isMac)}
+    searchShortcut={formatShortcut(settings.shortcuts.search, isMac)}
   />
   <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <Sidebar
@@ -1093,6 +1139,9 @@
               {repoPath}
               {fileName}
               {isMac}
+              shortcuts={settings.shortcuts}
+              showInlineGhost={settings.editorShowInlineGhost}
+              defaultPanelOpen={settings.editorAutoOpenSuggestions}
               onDirtyChange={(d) => (configDirty[fileName] = d)}
               onSaved={() => {
                 void refreshWork();
@@ -1130,7 +1179,7 @@
         selectedStash = "";
         selectedHash = hash;
       }}
-      showAvatars={!!githubStatus?.signedIn}
+      showAvatars={!!githubStatus?.signedIn && settings.showGraphAvatars}
       avatars={authorAvatars}
       onNeedAvatars={requestCommitAvatars}
     />
@@ -1176,6 +1225,7 @@
     <TerminalPanel
       terminals={terminals.map((t) => ({ id: `tab-${t.tabId}`, dir: t.dir }))}
       activeId={activeTerminal?.shown ? `tab-${activeTerminal.tabId}` : ""}
+      fontSize={settings.terminalFontSize}
       onClose={closeTerminal}
     />
   {/if}
@@ -1199,12 +1249,25 @@
       onClose={closeGitHubModal}
     />
   {/if}
+  {#if settingsOpen}
+    <SettingsModal
+      {settings}
+      {isMac}
+      initialTab={settingsTab}
+      {githubStatus}
+      onChange={(next) => (settings = next)}
+      onOpenGitHubAuth={() => (githubModalOpen = true)}
+      onSignOutGitHub={signOutGitHub}
+      onClose={() => (settingsOpen = false)}
+    />
+  {/if}
   <ToastStack {toasts} onDismiss={dismissToast} />
   <StatusBar
     {status}
     commitCount={commits.length}
     {unreadPreview}
     onOpenNotifications={() => (notificationsOpen = true)}
+    onOpenShortcuts={() => openSettings("shortcuts")}
   />
 </div>
 

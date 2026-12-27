@@ -8,7 +8,17 @@
 
   // One shell session. It lives as long as this component: hiding it (another
   // tab is active) keeps the shell, its running command and its scrollback.
-  let { id, dir, visible }: { id: string; dir: string; visible: boolean } = $props();
+  let {
+    id,
+    dir,
+    visible,
+    fontSize = 12,
+  }: {
+    id: string;
+    dir: string;
+    visible: boolean;
+    fontSize?: number;
+  } = $props();
 
   let host: HTMLDivElement;
   let term: Terminal | undefined;
@@ -17,7 +27,7 @@
   onMount(() => {
     const t = new Terminal({
       fontFamily: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, monospace',
-      fontSize: 12,
+      fontSize,
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: 5000,
@@ -73,6 +83,16 @@
       t.dispose();
       term = undefined;
     };
+  });
+
+  // Apply live font size changes to open terminals.
+  $effect(() => {
+    const size = fontSize;
+    if (!term) return;
+    term.options.fontSize = size;
+    if (visible) {
+      requestAnimationFrame(() => fit?.fit());
+    }
   });
 
   // Re-fit and focus when this tab's terminal is shown again.

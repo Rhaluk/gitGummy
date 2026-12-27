@@ -40,6 +40,8 @@
     onOpenGitHubAuth,
     onSignOutGitHub,
     onOpenGitHubProfile,
+    onOpenSettings = () => {},
+    settingsShortcut = "",
     onRefreshNotifications = () => {},
     onOpenGitHubNotification = () => {},
     onMarkGitHubNotificationRead = () => {},
@@ -69,6 +71,8 @@
     onOpenGitHubAuth: () => void;
     onSignOutGitHub: () => void;
     onOpenGitHubProfile: (login: string) => void;
+    onOpenSettings?: () => void;
+    settingsShortcut?: string;
     onRefreshNotifications?: () => void;
     onOpenGitHubNotification?: (item: GitHubNotification) => void;
     onMarkGitHubNotificationRead?: (id: string) => void;
@@ -404,7 +408,12 @@
       {/if}
     </div>
 
-    <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Settings">
+    <button
+      type="button"
+      class="rounded p-1.5 hover:bg-app-hover hover:text-app-text"
+      title={settingsShortcut ? `Settings (${settingsShortcut})` : "Settings"}
+      onclick={onOpenSettings}
+    >
       <IconSettings class="size-4" />
     </button>
 

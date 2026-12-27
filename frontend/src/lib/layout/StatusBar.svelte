@@ -10,11 +10,13 @@
     commitCount,
     unreadPreview = "",
     onOpenNotifications,
+    onOpenShortcuts,
   }: {
     status: string;
     commitCount: number;
     unreadPreview?: string;
     onOpenNotifications?: () => void;
+    onOpenShortcuts?: () => void;
   } = $props();
 </script>
 
@@ -35,7 +37,14 @@
     <IconMessage class="size-3.5 shrink-0" />{status}
   </span>
   <span class="flex items-center gap-1"><IconCommits class="size-3.5" />{commitCount} commit</span>
-  <IconKeyboard class="size-3.5" />
+  <button
+    type="button"
+    class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+    title="Keyboard shortcuts"
+    onclick={onOpenShortcuts}
+  >
+    <IconKeyboard class="size-3.5" />
+  </button>
   <span class="flex items-center gap-1"><IconZoom class="size-3.5" />100%</span>
   <span class="font-mono">v0.0.1</span>
 </footer>

@@ -2,6 +2,13 @@
   import { tick, untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { PathSuggestion } from "../../../bindings/gitgummy/internal/git/models";
+  import {
+    DEFAULT_SHORTCUTS,
+    formatShortcut,
+    matchesShortcut,
+    type ShortcutBinding,
+    type ShortcutId,
+  } from "../settings";
   import IconFolder from "~icons/lucide/folder";
   import IconFile from "~icons/lucide/file";
   import IconTag from "~icons/lucide/file-code";
@@ -17,20 +24,25 @@
     repoPath,
     fileName,
     isMac = true,
+    shortcuts = DEFAULT_SHORTCUTS,
+    showInlineGhost = true,
+    defaultPanelOpen = true,
     onDirtyChange,
     onSaved,
   }: {
     repoPath: string;
     fileName: string;
     isMac?: boolean;
+    shortcuts?: Record<ShortcutId, ShortcutBinding>;
+    showInlineGhost?: boolean;
+    defaultPanelOpen?: boolean;
     onDirtyChange?: (dirty: boolean) => void;
     onSaved?: () => void;
   } = $props();
 
-  const saveShortcut = $derived(isMac ? "⌘S" : "Ctrl+S");
-  const toggleShortcut = $derived(isMac ? "⌘J" : "Ctrl+J");
-  const jumpBarShortcut = $derived(isMac ? "⌥↓" : "Alt+↓");
-  const reverseTabShortcut = $derived(isMac ? "⇧Tab" : "Shift+Tab");
+  const saveShortcut = $derived(formatShortcut(shortcuts.editorSave, isMac));
+  const toggleShortcut = $derived(formatShortcut(shortcuts.editorToggleSuggestions, isMac));
+  const jumpBarShortcut = $derived(formatShortcut(shortcuts.editorFocusSuggestions, isMac));
 
   type CycleState = {
     replaceStart: number;
@@ -65,7 +77,8 @@
   let panelHeight = $state(
     Number.isFinite(savedH) && savedH >= MIN_PANEL_H && savedH <= MAX_PANEL_H ? savedH : 150,
   );
-  let panelOpen = $state(localStorage.getItem(PANEL_OPEN_KEY) !== "false");
+  const savedOpen = localStorage.getItem(PANEL_OPEN_KEY);
+  let panelOpen = $state(savedOpen !== null ? savedOpen !== "false" : untrack(() => defaultPanelOpen));
 
   let content = $state("");
   let savedContent = $state("");
@@ -469,25 +482,11 @@
   }
 
   async function onKeyDown(e: KeyboardEvent) {
-    // Save shortcut: Cmd+S / Ctrl+S
-    if (e.key.toLowerCase() === "s" && (e.metaKey || e.ctrlKey) && !e.altKey) {
-      e.preventDefault();
-      await save();
-      return;
-    }
-
-    // Toggle Suggestions Panel shortcut: Cmd+J / Ctrl+J (or Ctrl+Space)
+    // Focus suggestions bar shortcut (customizable in Settings, default ⌥↓ / Alt+↓)
     if (
-      (e.key.toLowerCase() === "j" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) ||
-      (e.code === "Space" && e.ctrlKey && !e.metaKey && !e.altKey)
+      matchesShortcut(e, shortcuts.editorFocusSuggestions, isMac) ||
+      (e.key === "ArrowDown" && e.ctrlKey && !e.metaKey && !e.altKey)
     ) {
-      e.preventDefault();
-      togglePanel();
-      return;
-    }
-
-    // Option+Down (⌥↓) or Control+Down (⌃↓) jumps straight into the bottom suggestions bar without mutating editor text.
-    if (e.key === "ArrowDown" && (e.altKey || e.ctrlKey) && !e.metaKey) {
       if (tokenContext.mode !== "comment" && (cycle || tokenContext.query.trim())) {
         e.preventDefault();
         if (!panelOpen) togglePanel(true);
@@ -712,11 +711,33 @@
     cursorPos = content.length;
   }
 
+  function onRootKeyDown(e: KeyboardEvent) {
+    if (matchesShortcut(e, shortcuts.editorSave, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void save();
+      return;
+    }
+    if (
+      matchesShortcut(e, shortcuts.editorToggleSuggestions, isMac) ||
+      (e.code === "Space" && e.ctrlKey && !e.metaKey && !e.altKey)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePanel();
+    }
+  }
+
   const lineCount = $derived(Math.max(1, content.split("\n").length));
   const lineNumbersText = $derived(Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"));
 </script>
 
-<div bind:this={rootEl} class="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  bind:this={rootEl}
+  onkeydown={onRootKeyDown}
+  class="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg"
+>
   <!-- Editor toolbar -->
   <div class="flex h-9 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-app-border bg-app-panel px-3 text-xs">
     <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
@@ -840,7 +861,7 @@
       class="min-h-0 flex-1 resize-none bg-transparent px-3 py-3 font-mono text-xs leading-6 text-app-text outline-none placeholder:text-app-muted/45 select-text"
     ></textarea>
 
-    {#if tokenContext.query.trim() && inlineGhost && displayedSuggestions[0]}
+    {#if showInlineGhost && tokenContext.query.trim() && inlineGhost && displayedSuggestions[0]}
       <div
         class="pointer-events-none absolute top-2 right-3 flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded border border-app-border bg-app-panel/95 px-2.5 py-1 font-mono text-[11px] text-app-muted shadow-md"
       >

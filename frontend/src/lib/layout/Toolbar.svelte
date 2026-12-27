@@ -43,6 +43,8 @@
     onSwitchBranch,
     onOpenBranchTab,
     onOpenConfigFile,
+    terminalShortcut = "",
+    searchShortcut = "",
   }: {
     repoName: string;
     branch: string;
@@ -70,6 +72,8 @@
     onSwitchBranch: (name: string, remote: boolean) => void;
     onOpenBranchTab: (name: string, remote: boolean) => void;
     onOpenConfigFile: (name: string) => void;
+    terminalShortcut?: string;
+    searchShortcut?: string;
   } = $props();
 
   let switchGroupEl: HTMLDivElement | undefined = $state();
@@ -330,14 +334,20 @@
         </div>
       {/if}
     </div>
-    {@render actionButton({ label: "Terminal", icon: IconTerminal, disabled: !repoName, onclick: onTerminal })}
+    {@render actionButton({
+      label: "Terminal",
+      icon: IconTerminal,
+      disabled: !repoName,
+      title: terminalShortcut ? `Toggle terminal (${terminalShortcut})` : "Toggle terminal",
+      onclick: onTerminal,
+    })}
   </div>
 
   {@render actionButton({
     label: "Search",
     icon: IconSearch,
     disabled: !repoName,
-    title: "Search commits (⌘F)",
+    title: searchShortcut ? `Search commits (${searchShortcut})` : "Search commits",
     onclick: onSearch,
   })}
 </div>
