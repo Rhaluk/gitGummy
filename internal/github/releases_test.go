@@ -151,4 +151,21 @@ func TestCreateReleaseAndStreamDMGEXEAssets(t *testing.T) {
 	if err != nil || published.Draft {
 		t.Fatalf("PublishDraftRelease failed: rel=%+v err=%v", published, err)
 	}
+
+	// Verify .app directory bundle warning and 0-byte file rejection.
+	appBundle := filepath.Join(tmpDir, "GitGummy.app")
+	if err := os.MkdirAll(appBundle, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	emptyFile := filepath.Join(tmpDir, "empty.dmg")
+	if err := os.WriteFile(emptyFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	validFiles, warnings := InspectLocalFilesWithNotes([]string{appBundle, emptyFile, dmgPath})
+	if len(validFiles) != 1 || validFiles[0].Name != "GitGummy-0.2.0-arm64.dmg" {
+		t.Fatalf("expected only non-empty dmg to pass, got %+v", validFiles)
+	}
+	if len(warnings) != 2 {
+		t.Fatalf("expected 2 warnings (.app bundle + 0-byte file), got %v", warnings)
+	}
 }

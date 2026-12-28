@@ -21,8 +21,9 @@ const (
 
 // ReleaseFilesDroppedEvent is emitted when OS files are dragged and dropped onto a release dropzone.
 type ReleaseFilesDroppedEvent struct {
-	Target string                 `json:"target"`
-	Files  []github.LocalFileInfo `json:"files"`
+	Target   string                 `json:"target"`
+	Files    []github.LocalFileInfo `json:"files"`
+	Warnings []string               `json:"warnings"`
 }
 
 // GitHubAuthEvent is emitted when background OAuth Device Flow polling finishes.
@@ -302,9 +303,19 @@ func (g *GitHubService) SelectReleaseFiles() ([]github.LocalFileInfo, error) {
 		CanChooseDirectories(false).
 		PromptForMultipleSelection()
 	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "cancel") {
+			return []github.LocalFileInfo{}, nil
+		}
 		return nil, err
 	}
-	return github.InspectLocalFiles(paths), nil
+	if len(paths) == 0 {
+		return []github.LocalFileInfo{}, nil
+	}
+	files, warnings := github.InspectLocalFilesWithNotes(paths)
+	if len(files) == 0 && len(warnings) > 0 {
+		return nil, errors.New(strings.Join(warnings, " "))
+	}
+	return files, nil
 }
 
 // InspectReleaseFiles returns verified file names and sizes for local file paths.

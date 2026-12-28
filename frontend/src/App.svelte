@@ -1187,22 +1187,25 @@
       {/if}
       {#if repoPath && releasesOpen}
         <div class="min-h-0 min-w-0 flex-1 {activeView === 'releases' ? 'flex' : 'hidden'}">
-          <ReleasesView
-            {repoPath}
-            {branch}
-            refs={refsInfo?.refs ?? []}
-            signedIn={!!githubStatus?.signedIn}
-            onOpenGitHubAuth={() => (githubModalOpen = true)}
-            onReleaseActivity={(level, title, detail) => recordActivity(level, title, { detail })}
-            onTagsMayHaveChanged={() => {
-              const r = pushRemote || remotes[0];
-              if (r && repoPath) {
-                GitService.FetchRemote(repoPath, r)
-                  .then(() => loadGraph(repoPath))
-                  .catch(() => {});
-              }
-            }}
-          />
+          {#key repoPath}
+            <ReleasesView
+              {repoPath}
+              {branch}
+              refs={refsInfo?.refs ?? []}
+              remoteCount={remoteInfos.length}
+              signedIn={!!githubStatus?.signedIn}
+              onOpenGitHubAuth={() => (githubModalOpen = true)}
+              onReleaseActivity={(level, title, detail) => recordActivity(level, title, { detail })}
+              onTagsMayHaveChanged={() => {
+                const r = pushRemote || remotes[0];
+                if (r && repoPath) {
+                  GitService.FetchRemote(repoPath, r)
+                    .then(() => loadGraph(repoPath))
+                    .catch(() => {});
+                }
+              }}
+            />
+          {/key}
         </div>
       {/if}
       {#if repoPath}

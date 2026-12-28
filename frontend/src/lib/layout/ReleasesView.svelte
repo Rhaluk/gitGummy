@@ -37,6 +37,7 @@
     repoPath,
     branch = "main",
     refs = [],
+    remoteCount = 0,
     signedIn = false,
     onOpenGitHubAuth,
     onReleaseActivity,
@@ -45,6 +46,7 @@
     repoPath: string;
     branch?: string;
     refs?: Ref[];
+    remoteCount?: number;
     signedIn?: boolean;
     onOpenGitHubAuth: () => void;
     onReleaseActivity?: (level: "success" | "info" | "error", title: string, detail?: string) => void;
@@ -98,7 +100,11 @@
   const queuedTotalBytes = $derived(queuedFiles.reduce((sum, f) => sum + f.size, 0));
 
   $effect(() => {
-    if (!targetBranch && branch) {
+    if (localBranches.length > 0) {
+      if (!targetBranch || !localBranches.includes(targetBranch)) {
+        targetBranch = branch && localBranches.includes(branch) ? branch : localBranches[0];
+      }
+    } else if (!targetBranch && branch) {
       targetBranch = branch;
     }
   });
@@ -106,14 +112,21 @@
   $effect(() => {
     const path = repoPath;
     const auth = signedIn;
+    void remoteCount;
     void loadRepoReleases(path, auth);
   });
 
   onMount(() => {
     const offDrop = Events.On(
       "release:files-dropped",
-      (ev: { data: { target: string; files: LocalFileInfo[] } }) => {
+      (ev: { data: { target: string; files: LocalFileInfo[]; warnings?: string[] } }) => {
         const incoming = ev.data?.files ?? [];
+        const warnings = ev.data?.warnings ?? [];
+        if (warnings.length > 0) {
+          formError = warnings.join(" ");
+        } else if (incoming.length > 0) {
+          formError = "";
+        }
         if (incoming.length === 0) return;
         if (ev.data.target === "existing" && mode === "inspect" && selectedRelease) {
           void uploadToExisting(incoming.map((f) => f.path));
@@ -158,10 +171,14 @@
       const list = (await GitHubService.ListReleases(path)) ?? [];
       if (path !== repoPath) return;
       releases = list;
-      if (list.length > 0 && selectedId === 0) {
-        selectedId = list[0].id;
-        mode = "inspect";
-      } else if (list.length === 0) {
+      if (list.length > 0) {
+        if (!list.some((r) => r.id === selectedId)) {
+          selectedId = list[0].id;
+          if (queuedFiles.length === 0 && !tagName.trim()) {
+            mode = "inspect";
+          }
+        }
+      } else {
         selectedId = 0;
         mode = "create";
       }
@@ -271,8 +288,20 @@
       );
       onTagsMayHaveChanged?.();
     } catch (err) {
-      formError = err instanceof Error ? err.message : String(err);
-      onReleaseActivity?.("error", `Release ${tag} failed`, formError);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      formError = errMsg;
+      onReleaseActivity?.("error", `Release ${tag} failed`, errMsg);
+      // If the release itself was created before an asset upload failed, refresh the list and select it
+      // so retrying does not hit "a release for this tag already exists".
+      if (errMsg.toLowerCase().includes("failed uploading")) {
+        await loadRepoReleases(repoPath, signedIn);
+        const partial = releases.find((r) => r.tagName === tag);
+        if (partial) {
+          selectedId = partial.id;
+          mode = "inspect";
+          formError = `${errMsg} — Release ${tag} was created; drop the remaining build file below to retry.`;
+        }
+      }
     } finally {
       submitting = false;
       uploadProgress = null;

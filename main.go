@@ -58,8 +58,8 @@ func main() {
 
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
 		paths := ev.Context().DroppedFiles()
-		files := github.InspectLocalFiles(paths)
-		if len(files) == 0 {
+		files, warnings := github.InspectLocalFilesWithNotes(paths)
+		if len(files) == 0 && len(warnings) == 0 {
 			return
 		}
 		target := "create"
@@ -69,8 +69,9 @@ func main() {
 			}
 		}
 		app.Event.Emit(eventReleaseFilesDropped, ReleaseFilesDroppedEvent{
-			Target: target,
-			Files:  files,
+			Target:   target,
+			Files:    files,
+			Warnings: warnings,
 		})
 	})
 

@@ -78,27 +78,86 @@ type ReleaseUploadProgress struct {
 	Percent    int    `json:"percent"`
 }
 
-// InspectLocalFiles validates local file paths and returns regular files with their byte sizes.
+// InspectLocalFiles validates local file paths and returns regular non-empty files with their byte sizes.
 func InspectLocalFiles(paths []string) []LocalFileInfo {
+	files, _ := InspectLocalFilesWithNotes(paths)
+	return files
+}
+
+// InspectLocalFilesWithNotes validates dropped/picked paths, flags macOS .app folder bundles
+// and 0-byte files with actionable messages, and extracts build artifacts if a build folder is dropped.
+func InspectLocalFilesWithNotes(paths []string) ([]LocalFileInfo, []string) {
 	out := make([]LocalFileInfo, 0, len(paths))
+	var warnings []string
 	seen := make(map[string]bool, len(paths))
+
+	addRegular := func(p string, info os.FileInfo) {
+		if seen[p] {
+			return
+		}
+		if info.Size() == 0 {
+			warnings = append(warnings, fmt.Sprintf("%s is empty (0 bytes) and cannot be uploaded.", filepath.Base(p)))
+			return
+		}
+		seen[p] = true
+		out = append(out, LocalFileInfo{
+			Path: p,
+			Name: filepath.Base(p),
+			Size: info.Size(),
+		})
+	}
+
 	for _, raw := range paths {
 		cleaned := filepath.Clean(strings.TrimSpace(raw))
 		if cleaned == "" || cleaned == "." || seen[cleaned] {
 			continue
 		}
 		info, err := os.Stat(cleaned)
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil {
 			continue
 		}
-		seen[cleaned] = true
-		out = append(out, LocalFileInfo{
-			Path: cleaned,
-			Name: filepath.Base(cleaned),
-			Size: info.Size(),
-		})
+		if info.IsDir() {
+			base := filepath.Base(cleaned)
+			if strings.HasSuffix(strings.ToLower(base), ".app") {
+				warnings = append(warnings, fmt.Sprintf("%s is a macOS .app bundle directory — drop a .dmg or .zip archive instead.", base))
+				continue
+			}
+			// If user dropped a build output directory (e.g. bin/), pick up build packages inside it.
+			entries, readErr := os.ReadDir(cleaned)
+			if readErr != nil {
+				continue
+			}
+			foundInDir := 0
+			for _, ent := range entries {
+				if ent.IsDir() || !isLikelyBuildArtifact(ent.Name()) {
+					continue
+				}
+				subPath := filepath.Join(cleaned, ent.Name())
+				if subInfo, statErr := os.Stat(subPath); statErr == nil && subInfo.Mode().IsRegular() {
+					addRegular(subPath, subInfo)
+					foundInDir++
+				}
+			}
+			if foundInDir == 0 {
+				warnings = append(warnings, fmt.Sprintf("Folder %s contains no .dmg, .exe, .zip, or installer artifacts.", base))
+			}
+			continue
+		}
+		if info.Mode().IsRegular() {
+			addRegular(cleaned, info)
+		}
 	}
-	return out
+	return out, warnings
+}
+
+func isLikelyBuildArtifact(name string) bool {
+	lower := strings.ToLower(name)
+	for _, ext := range []string{".dmg", ".exe", ".msi", ".msix", ".pkg", ".zip", ".tar.gz", ".tgz", ".appimage", ".deb", ".rpm"} {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 type rawGitHubRelease struct {
@@ -392,6 +451,10 @@ func (s *Store) uploadSingleAsset(
 	fileIndex, totalFiles int,
 	onProgress func(ReleaseUploadProgress),
 ) error {
+	if file.Size <= 0 {
+		return fmt.Errorf("%s is empty (0 bytes)", file.Name)
+	}
+
 	openReader := func() (io.ReadCloser, error) {
 		f, err := os.Open(file.Path)
 		if err != nil {
