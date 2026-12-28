@@ -12,6 +12,7 @@ import (
 const (
 	eventRepoSelect    = "repo:select"
 	eventRepoOpen      = "repo:open"
+	eventRepoDropped   = "repo:dropped"
 	eventRecentUpdated = "recent:updated"
 )
 

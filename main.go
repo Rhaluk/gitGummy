@@ -58,15 +58,22 @@ func main() {
 
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
 		paths := ev.Context().DroppedFiles()
+		target := ""
+		if details := ev.Context().DropTargetDetails(); details != nil && details.Attributes != nil {
+			target = details.Attributes["data-release-drop"]
+		}
+
+		// Anywhere outside a release dropzone, dropped folders are opened as repositories.
+		if target == "" {
+			if len(paths) > 0 {
+				app.Event.Emit(eventRepoDropped, resolveDroppedRepos(paths))
+			}
+			return
+		}
+
 		files, warnings := github.InspectLocalFilesWithNotes(paths)
 		if len(files) == 0 && len(warnings) == 0 {
 			return
-		}
-		target := "create"
-		if details := ev.Context().DropTargetDetails(); details != nil && details.Attributes != nil {
-			if t := details.Attributes["data-release-drop"]; t != "" {
-				target = t
-			}
 		}
 		app.Event.Emit(eventReleaseFilesDropped, ReleaseFilesDroppedEvent{
 			Target:   target,

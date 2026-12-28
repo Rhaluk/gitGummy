@@ -377,6 +377,17 @@
     const offRecent = Events.On("recent:updated", (ev: { data: string[] }) => {
       recentRepos = ev.data ?? [];
     });
+    const offDropped = Events.On("repo:dropped", (ev: { data: { repos: string[] | null; errors: string[] | null } }) => {
+      const repos = ev.data?.repos ?? [];
+      const errors = ev.data?.errors ?? [];
+      for (const msg of errors) {
+        error = msg;
+        recordActivity("error", msg, { repo: "Open repository" });
+      }
+      void (async () => {
+        for (const path of repos) await openRepoPath(path);
+      })();
+    });
 
     window.addEventListener("keydown", onGlobalKey, true);
 
@@ -385,6 +396,7 @@
       offSelect();
       offOpen();
       offRecent();
+      offDropped();
     };
   });
 
@@ -1101,7 +1113,11 @@
 
 <svelte:window onfocus={onWindowFocus} />
 
-<div class="flex h-full flex-col bg-app-bg text-app-text">
+<div
+  class="flex h-full flex-col bg-app-bg text-app-text"
+  data-file-drop-target
+  data-drop-zone="app"
+>
   <TitleBar
     tabs={tabItems}
     {activeId}

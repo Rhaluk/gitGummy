@@ -43,6 +43,28 @@ body,
   display: none;
 }
 
+/* Whole-window drop zone: dropping a folder opens it as a repository. Shows an overlay instead of tinting the app. */
+[data-drop-zone="app"].file-drop-target-active {
+  border-color: transparent !important;
+  background-color: var(--color-app-bg) !important;
+}
+[data-drop-zone="app"].file-drop-target-active::after {
+  content: "Drop a folder to open it as a repository";
+  position: fixed;
+  inset: 12px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--color-app-accent);
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--color-app-accent) 12%, transparent);
+  color: var(--color-app-text);
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
 /* Highlighted automatically by Wails v3 when OS files are dragged over a [data-file-drop-target] zone. */
 .file-drop-target-active {
   border-color: var(--color-app-accent) !important;
