@@ -17,6 +17,8 @@
   import IconTerminal from "~icons/lucide/square-terminal";
   import IconBell from "~icons/lucide/bell";
   import IconRotateCcw from "~icons/lucide/rotate-ccw";
+  import IconUserPlus from "~icons/lucide/user-plus";
+  import IconCheck from "~icons/lucide/check";
   import IconGitHub from "~icons/codicon/github-inverted";
 
   export type SettingsTab = "appearance" | "shortcuts" | "editor" | "terminal" | "notifications";
@@ -28,7 +30,10 @@
     githubStatus = null,
     onChange,
     onOpenGitHubAuth,
+    onSwitchGitHubAccount = () => {},
+    onRemoveGitHubAccount = () => {},
     onSignOutGitHub,
+    onSignOutAllGitHub = () => {},
     onClose,
   }: {
     settings: AppSettings;
@@ -37,9 +42,14 @@
     githubStatus?: AccountStatus | null;
     onChange: (next: AppSettings) => void;
     onOpenGitHubAuth: () => void;
+    onSwitchGitHubAccount?: (login: string) => void;
+    onRemoveGitHubAccount?: (login: string) => void;
     onSignOutGitHub: () => void;
+    onSignOutAllGitHub?: () => void;
     onClose: () => void;
   } = $props();
+
+  const savedAccounts = $derived(githubStatus?.accounts ?? []);
 
   let activeTab = $state<SettingsTab>("appearance");
   let recordingId = $state<ShortcutId | null>(null);
@@ -481,45 +491,93 @@
               </select>
             </div>
 
-            <div class="flex items-center justify-between gap-3 rounded border border-app-border bg-app-bg/50 px-3 py-3">
-              <div class="flex min-w-0 items-center gap-2.5">
-                {#if githubStatus?.signedIn && githubStatus.avatarUrl}
-                  <img src={githubStatus.avatarUrl} alt={githubStatus.login} class="size-7 rounded-full" />
-                {:else}
-                  <div class="flex size-7 items-center justify-center rounded-full border border-app-border bg-app-panel text-app-muted">
-                    <IconGitHub class="size-4" />
-                  </div>
-                {/if}
-                <div class="min-w-0">
-                  <div class="truncate text-xs font-medium text-app-text">
-                    {githubStatus?.signedIn ? `Signed in as @${githubStatus.login}` : "GitHub not connected"}
-                  </div>
+            <div class="rounded border border-app-border bg-app-bg/50">
+              <div class="flex items-center justify-between gap-3 border-b border-app-border px-3 py-2.5">
+                <div>
+                  <div class="text-xs font-medium text-app-text">GitHub Accounts</div>
                   <div class="text-[11px] text-app-muted">
-                    {githubStatus?.signedIn
-                      ? "Used for notifications, commit avatars, and GitHub CLI token."
-                      : "Sign in to enable GitHub notifications and commit author avatars."}
+                    Used for releases, notifications, commit avatars, and embedded terminal <span class="font-mono">GH_TOKEN</span>.
                   </div>
                 </div>
-              </div>
-              {#if githubStatus?.signedIn}
                 <button
                   type="button"
-                  class="shrink-0 rounded border border-app-border px-2.5 py-1 text-xs text-red-300 hover:bg-app-hover"
-                  onclick={onSignOutGitHub}
-                >
-                  Sign out
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  class="shrink-0 rounded bg-app-accent px-3 py-1 text-xs font-medium text-white hover:brightness-110"
+                  class="inline-flex shrink-0 items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
                   onclick={() => {
                     onClose();
                     onOpenGitHubAuth();
                   }}
                 >
-                  Sign in
+                  <IconUserPlus class="size-3.5" />
+                  <span>{savedAccounts.length > 0 ? "Add Account" : "Sign in"}</span>
                 </button>
+              </div>
+
+              {#if savedAccounts.length === 0}
+                <div class="flex items-center gap-2.5 px-3 py-3 text-xs text-app-muted">
+                  <div class="flex size-7 shrink-0 items-center justify-center rounded-full border border-app-border bg-app-panel">
+                    <IconGitHub class="size-4" />
+                  </div>
+                  <span>No GitHub accounts connected yet.</span>
+                </div>
+              {:else}
+                <div class="divide-y divide-app-border/70">
+                  {#each savedAccounts as acc (acc.login)}
+                    <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+                      <div class="flex min-w-0 items-center gap-2.5">
+                        {#if acc.avatarUrl}
+                          <img src={acc.avatarUrl} alt={acc.login} class="size-7 shrink-0 rounded-full" />
+                        {:else}
+                          <div class="flex size-7 shrink-0 items-center justify-center rounded-full border border-app-border bg-app-panel text-app-muted">
+                            <IconGitHub class="size-4" />
+                          </div>
+                        {/if}
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5">
+                            <span class="truncate text-xs font-medium text-app-text">
+                              {acc.name || `@${acc.login}`}
+                            </span>
+                            {#if acc.active}
+                              <span class="inline-flex items-center gap-0.5 rounded bg-app-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-app-accent">
+                                <IconCheck class="size-2.5" />
+                                Active
+                              </span>
+                            {/if}
+                          </div>
+                          <div class="truncate font-mono text-[11px] text-app-muted">@{acc.login}</div>
+                        </div>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1.5">
+                        {#if !acc.active}
+                          <button
+                            type="button"
+                            class="rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover"
+                            onclick={() => onSwitchGitHubAccount(acc.login)}
+                          >
+                            Switch
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          class="rounded border border-app-border px-2 py-1 text-xs text-red-300 hover:bg-app-hover"
+                          onclick={() => (acc.active ? onSignOutGitHub() : onRemoveGitHubAccount(acc.login))}
+                        >
+                          {acc.active && savedAccounts.length === 1 ? "Sign out" : "Remove"}
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+                {#if savedAccounts.length > 1}
+                  <div class="flex justify-end border-t border-app-border px-3 py-2">
+                    <button
+                      type="button"
+                      class="text-[11px] text-app-muted hover:text-red-300"
+                      onclick={onSignOutAllGitHub}
+                    >
+                      Sign out of all accounts
+                    </button>
+                  </div>
+                {/if}
               {/if}
             </div>
           </div>

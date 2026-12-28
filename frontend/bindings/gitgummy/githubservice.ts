@@ -127,6 +127,14 @@ export function PublishDraftRelease(repoPath: string, releaseID: number): $Cance
 }
 
 /**
+ * RemoveAccount removes a single saved GitHub account by login.
+ * If it was the active account and another saved account exists, GitGummy switches to the remaining account.
+ */
+export function RemoveAccount(login: string): $CancellablePromise<github$0.AccountStatus> {
+    return $Call.ByID(1279984777, login);
+}
+
+/**
  * ResolveCommitAvatars resolves GitHub profile avatar URLs for commit authors in repoPath
  * when the user is signed in to GitHub.
  */
@@ -156,10 +164,17 @@ export function SignInWithToken(token: string): $CancellablePromise<github$0.Acc
 }
 
 /**
- * SignOut removes the stored GitHub token and profile.
+ * SignOut removes the currently active GitHub account (or switches to the next saved account if any remain).
  */
 export function SignOut(): $CancellablePromise<github$0.AccountStatus> {
     return $Call.ByID(3751366609);
+}
+
+/**
+ * SignOutAll removes all saved GitHub accounts.
+ */
+export function SignOutAll(): $CancellablePromise<github$0.AccountStatus> {
+    return $Call.ByID(2086198568);
 }
 
 /**
@@ -176,6 +191,13 @@ export function StartDeviceAuth(clientID: string): $CancellablePromise<github$0.
  */
 export function StartWebAuth(clientID: string): $CancellablePromise<string> {
     return $Call.ByID(1986917946, clientID);
+}
+
+/**
+ * SwitchAccount switches the active GitHub account to login without re-authenticating.
+ */
+export function SwitchAccount(login: string): $CancellablePromise<github$0.AccountStatus> {
+    return $Call.ByID(2540610357, login);
 }
 
 /**

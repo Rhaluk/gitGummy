@@ -13,10 +13,12 @@
   let {
     status,
     onAuthenticated,
+    onSwitchAccount = () => {},
     onClose,
   }: {
     status: AccountStatus | null;
     onAuthenticated: (next: AccountStatus) => void;
+    onSwitchAccount?: (login: string) => void;
     onClose: () => void;
   } = $props();
 
@@ -126,6 +128,8 @@
   }
 
   const needsClientIdInput = $derived(!status?.clientId || editingClientId);
+  const savedAccounts = $derived(status?.accounts ?? []);
+  const isAddingAccount = $derived(!!status?.signedIn || savedAccounts.length > 0);
 </script>
 
 <svelte:window
@@ -141,8 +145,14 @@
       <div class="flex items-center gap-2.5">
         <IconGitHub class="size-5 text-app-text" />
         <div>
-          <h2 class="text-sm font-semibold text-app-text">Connect GitHub Account</h2>
-          <p class="text-[11px] text-app-muted">Sign in to publish releases, upload builds, and manage PRs</p>
+          <h2 class="text-sm font-semibold text-app-text">
+            {isAddingAccount ? "Add GitHub Account" : "Connect GitHub Account"}
+          </h2>
+          <p class="text-[11px] text-app-muted">
+            {isAddingAccount
+              ? "Connect another GitHub account and switch anytime in one click"
+              : "Sign in to publish releases, upload builds, and manage PRs"}
+          </p>
         </div>
       </div>
       <button
@@ -187,6 +197,35 @@
     </div>
 
     <div class="space-y-3 p-4">
+      {#if savedAccounts.length > 0}
+        <div class="flex flex-wrap items-center gap-1.5 rounded border border-app-border bg-app-bg/60 px-2.5 py-2 text-[11px]">
+          <span class="text-app-muted">Connected:</span>
+          {#each savedAccounts as acc (acc.login)}
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors {acc.active
+                ? 'border-app-accent/50 bg-app-accent/15 text-app-text'
+                : 'border-app-border bg-app-panel text-app-muted hover:bg-app-hover hover:text-app-text'}"
+              title={acc.active ? `Active (@${acc.login})` : `Switch to @${acc.login}`}
+              onclick={() => {
+                if (!acc.active) {
+                  onSwitchAccount(acc.login);
+                  onClose();
+                }
+              }}
+            >
+              {#if acc.avatarUrl}
+                <img src={acc.avatarUrl} alt={acc.login} class="size-3.5 rounded-full" />
+              {/if}
+              <span class="font-mono">@{acc.login}</span>
+              {#if acc.active}
+                <IconCheck class="size-3 text-app-accent" />
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+
       {#if error}
         <div class="rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs break-words text-red-300">
           {error}
@@ -291,9 +330,15 @@
               </div>
             {:else}
               <div class="space-y-1 rounded border border-app-border bg-app-bg px-3 py-2.5 text-xs text-app-muted">
-                <p>
-                  Opens GitHub in your browser so you can click <span class="text-app-text">Authorize GitGummy</span> in one step.
-                </p>
+                {#if isAddingAccount}
+                  <p>
+                    Opens GitHub's account chooser in your browser so you can select or sign in to another GitHub account.
+                  </p>
+                {:else}
+                  <p>
+                    Opens GitHub in your browser so you can click <span class="text-app-text">Authorize GitGummy</span> in one step.
+                  </p>
+                {/if}
               </div>
             {/if}
 
@@ -303,7 +348,13 @@
               class="inline-flex w-full items-center justify-center gap-2 rounded bg-app-accent px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
             >
               <IconGitHub class="size-4" />
-              <span>{busy ? "Opening browser..." : "Authorize with GitHub"}</span>
+              <span>
+                {busy
+                  ? "Opening browser..."
+                  : isAddingAccount
+                    ? "Choose Account on GitHub"
+                    : "Authorize with GitHub"}
+              </span>
             </button>
           </form>
         {/if}
@@ -351,13 +402,17 @@
     </div>
 
     <div class="flex items-center justify-between border-t border-app-border px-4 py-2.5 text-xs">
-      <span class="text-[11px] text-app-muted">You can sign in anytime from the top-right bar</span>
+      <span class="text-[11px] text-app-muted">
+        {isAddingAccount
+          ? "Switch between connected accounts anytime from the top-right bar"
+          : "You can sign in anytime from the top-right bar"}
+      </span>
       <button
         type="button"
         class="rounded px-2.5 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
         onclick={onClose}
       >
-        Skip for now
+        {isAddingAccount ? "Cancel" : "Skip for now"}
       </button>
     </div>
   </div>

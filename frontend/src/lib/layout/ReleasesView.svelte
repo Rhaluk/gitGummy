@@ -39,6 +39,7 @@
     refs = [],
     remoteCount = 0,
     signedIn = false,
+    accountLogin = "",
     onOpenGitHubAuth,
     onReleaseActivity,
     onTagsMayHaveChanged,
@@ -48,6 +49,7 @@
     refs?: Ref[];
     remoteCount?: number;
     signedIn?: boolean;
+    accountLogin?: string;
     onOpenGitHubAuth: () => void;
     onReleaseActivity?: (level: "success" | "info" | "error", title: string, detail?: string) => void;
     onTagsMayHaveChanged?: () => void;
@@ -113,6 +115,7 @@
     const path = repoPath;
     const auth = signedIn;
     void remoteCount;
+    void accountLogin;
     void loadRepoReleases(path, auth);
   });
 

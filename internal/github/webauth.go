@@ -51,7 +51,7 @@ func generatePKCE() (pkceParams, error) {
 	}, nil
 }
 
-func buildAuthorizeURL(oauthBase, clientID, redirectURI string, pkce pkceParams) string {
+func buildAuthorizeURL(oauthBase, clientID, redirectURI string, pkce pkceParams, selectAccount bool) string {
 	q := url.Values{
 		"client_id":             {clientID},
 		"redirect_uri":          {redirectURI},
@@ -59,6 +59,9 @@ func buildAuthorizeURL(oauthBase, clientID, redirectURI string, pkce pkceParams)
 		"state":                 {pkce.state},
 		"code_challenge":        {pkce.challenge},
 		"code_challenge_method": {"S256"},
+	}
+	if selectAccount {
+		q.Set("prompt", "select_account")
 	}
 	return strings.TrimRight(oauthBase, "/") + "/login/oauth/authorize?" + q.Encode()
 }
@@ -175,7 +178,10 @@ func (s *Store) StartLoopbackWebFlow(ctx context.Context, clientID string) (stri
 
 	port := ln.Addr().(*net.TCPAddr).Port
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d", port)
-	authURL := buildAuthorizeURL(s.oauthBaseURL, cid, redirectURI, pkce)
+	// When at least one GitHub account is already connected, ask GitHub to show its
+	// account picker instead of silently re-authorizing the active browser session.
+	selectAccount := len(s.Status().Accounts) > 0
+	authURL := buildAuthorizeURL(s.oauthBaseURL, cid, redirectURI, pkce, selectAccount)
 
 	resultCh := make(chan callbackOutcome, 1)
 	srv := &http.Server{

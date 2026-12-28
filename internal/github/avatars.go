@@ -123,7 +123,11 @@ func (s *Store) ResolveCommitAvatars(
 	st := s.readLocked()
 	s.mu.Unlock()
 
-	token := strings.TrimSpace(st.Token)
+	active, hasActive := activeAccount(st)
+	if !hasActive {
+		return map[string]string{}
+	}
+	token := strings.TrimSpace(active.Token)
 	if token == "" {
 		return map[string]string{}
 	}
@@ -180,14 +184,23 @@ func (s *Store) ResolveCommitAvatars(
 			}
 		}
 
-		if st.AvatarURL != "" && name != "" && (strings.EqualFold(name, st.Login) || (st.Name != "" && strings.EqualFold(name, st.Name))) {
-			sized := withAvatarSize(st.AvatarURL, avatarThumbSize)
-			cache.byKey[key] = avatarCacheEntry{url: sized}
-			if emailLower != "" {
-				cache.byEmail[emailLower] = avatarCacheEntry{url: sized}
+		if name != "" {
+			matchedAvatar := ""
+			for _, acc := range append([]persistedAccount{active}, st.Accounts...) {
+				if acc.AvatarURL != "" && (strings.EqualFold(name, acc.Login) || (acc.Name != "" && strings.EqualFold(name, acc.Name))) {
+					matchedAvatar = acc.AvatarURL
+					break
+				}
 			}
-			out[key] = sized
-			continue
+			if matchedAvatar != "" {
+				sized := withAvatarSize(matchedAvatar, avatarThumbSize)
+				cache.byKey[key] = avatarCacheEntry{url: sized}
+				if emailLower != "" {
+					cache.byEmail[emailLower] = avatarCacheEntry{url: sized}
+				}
+				out[key] = sized
+				continue
+			}
 		}
 
 		if nameLower != "" {

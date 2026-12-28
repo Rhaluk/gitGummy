@@ -9,6 +9,8 @@
   import IconGitHub from "~icons/codicon/github-inverted";
   import IconLogOut from "~icons/lucide/log-out";
   import IconExternal from "~icons/lucide/external-link";
+  import IconUserPlus from "~icons/lucide/user-plus";
+  import IconCheck from "~icons/lucide/check";
   import IconFolderOpen from "~icons/lucide/folder-open";
   import IconHistory from "~icons/lucide/history";
   import IconChevronDown from "~icons/lucide/chevron-down";
@@ -39,7 +41,10 @@
     onOpenPath,
     onClearRecent,
     onOpenGitHubAuth,
+    onSwitchGitHubAccount = () => {},
+    onRemoveGitHubAccount = () => {},
     onSignOutGitHub,
+    onSignOutAllGitHub = () => {},
     onOpenGitHubProfile,
     onOpenSettings = () => {},
     settingsShortcut = "",
@@ -70,7 +75,10 @@
     onOpenPath: (path: string) => void;
     onClearRecent: () => void;
     onOpenGitHubAuth: () => void;
+    onSwitchGitHubAccount?: (login: string) => void;
+    onRemoveGitHubAccount?: (login: string) => void;
     onSignOutGitHub: () => void;
+    onSignOutAllGitHub?: () => void;
     onOpenGitHubProfile: (login: string) => void;
     onOpenSettings?: () => void;
     settingsShortcut?: string;
@@ -182,6 +190,7 @@
     githubNotifications.filter((n) => n.unread).length + activityNotifications.filter((a) => a.unread).length,
   );
   const hasUnreadError = $derived(activityNotifications.some((a) => a.unread && a.level === "error"));
+  const savedAccounts = $derived(githubStatus?.accounts ?? []);
 
   function handleWindowPointerDown(e: PointerEvent) {
     if (listOpen && listContainer && !listContainer.contains(e.target as Node)) listOpen = false;
@@ -422,8 +431,17 @@
       <div class="relative ml-1" bind:this={accountContainer}>
         <button
           type="button"
-          class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-app-text hover:bg-app-hover"
-          title="GitHub account (@{githubStatus.login})"
+          class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-app-text hover:bg-app-hover {accountOpen
+            ? 'bg-app-hover'
+            : ''}"
+          use:tooltip={{
+            label:
+              savedAccounts.length > 1
+                ? `GitHub (@${githubStatus.login} · ${savedAccounts.length} accounts)`
+                : `GitHub (@${githubStatus.login})`,
+          }}
+          aria-haspopup="menu"
+          aria-expanded={accountOpen}
           onclick={() => (accountOpen = !accountOpen)}
         >
           {#if githubStatus.avatarUrl}
@@ -432,28 +450,125 @@
             <IconGitHub class="size-4" />
           {/if}
           <span class="max-w-28 truncate font-medium">{githubStatus.login}</span>
+          {#if savedAccounts.length > 1}
+            <span
+              class="rounded bg-app-accent/15 px-1 py-px font-mono text-[10px] leading-tight font-semibold text-app-accent"
+            >
+              {savedAccounts.length}
+            </span>
+          {/if}
           <IconChevronDown class="size-3 text-app-muted" />
         </button>
 
         {#if accountOpen}
-          <div class="absolute top-full right-0 z-50 mt-1 w-56 rounded border border-app-border bg-app-panel py-1 shadow-xl">
-            <div class="border-b border-app-border px-3 py-2">
-              {#if githubStatus.name}
-                <div class="truncate text-xs font-semibold text-app-text">{githubStatus.name}</div>
-              {/if}
-              <div class="truncate font-mono text-[11px] text-app-muted">@{githubStatus.login}</div>
+          <div class="absolute top-full right-0 z-50 mt-1 w-64 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+            <div class="flex items-center justify-between gap-2 border-b border-app-border px-3 py-2">
+              <div class="flex min-w-0 items-center gap-2">
+                {#if githubStatus.avatarUrl}
+                  <img src={githubStatus.avatarUrl} alt={githubStatus.login} class="size-7 shrink-0 rounded-full" />
+                {:else}
+                  <div class="flex size-7 shrink-0 items-center justify-center rounded-full border border-app-border bg-app-bg">
+                    <IconGitHub class="size-4 text-app-text" />
+                  </div>
+                {/if}
+                <div class="min-w-0">
+                  {#if githubStatus.name}
+                    <div class="truncate text-xs font-semibold text-app-text">{githubStatus.name}</div>
+                  {/if}
+                  <div class="truncate font-mono text-[11px] text-app-muted">@{githubStatus.login}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="shrink-0 rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+                title="View @{githubStatus.login} on GitHub"
+                onclick={() => {
+                  accountOpen = false;
+                  onOpenGitHubProfile(githubStatus!.login);
+                }}
+              >
+                <IconExternal class="size-3.5" />
+              </button>
             </div>
+
+            {#if savedAccounts.length > 1}
+              <div class="border-b border-app-border py-1">
+                <div class="px-3 py-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">
+                  Switch Account ({savedAccounts.length})
+                </div>
+                {#each savedAccounts as acc (acc.login)}
+                  <div
+                    class="group flex items-center gap-1 pr-1.5 {acc.active
+                      ? 'bg-app-accent/10'
+                      : 'hover:bg-app-hover'}"
+                  >
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-left text-xs"
+                      onclick={() => {
+                        accountOpen = false;
+                        if (!acc.active) onSwitchGitHubAccount(acc.login);
+                      }}
+                    >
+                      {#if acc.avatarUrl}
+                        <img src={acc.avatarUrl} alt={acc.login} class="size-5 shrink-0 rounded-full" />
+                      {:else}
+                        <IconGitHub class="size-4 shrink-0 text-app-muted" />
+                      {/if}
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate font-medium text-app-text">
+                          {acc.name || acc.login}
+                        </div>
+                        <div class="truncate font-mono text-[10px] text-app-muted">@{acc.login}</div>
+                      </div>
+                      {#if acc.active}
+                        <IconCheck class="mr-1.5 size-3.5 shrink-0 text-app-accent" />
+                      {/if}
+                    </button>
+                    {#if !acc.active}
+                      <button
+                        type="button"
+                        class="shrink-0 rounded p-1 text-app-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-app-border hover:text-red-300 focus:opacity-100"
+                        title="Remove @{acc.login}"
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          onRemoveGitHubAccount(acc.login);
+                        }}
+                      >
+                        <IconX class="size-3" />
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <button
+                type="button"
+                class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-app-text hover:bg-app-hover"
+                onclick={() => {
+                  accountOpen = false;
+                  onOpenGitHubProfile(githubStatus!.login);
+                }}
+              >
+                <span>View GitHub Profile</span>
+                <IconExternal class="size-3.5 text-app-muted" />
+              </button>
+            {/if}
+
             <button
               type="button"
-              class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-app-text hover:bg-app-hover"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-app-text hover:bg-app-hover"
               onclick={() => {
                 accountOpen = false;
-                onOpenGitHubProfile(githubStatus!.login);
+                onOpenGitHubAuth();
               }}
             >
-              <span>View GitHub Profile</span>
-              <IconExternal class="size-3.5 text-app-muted" />
+              <IconUserPlus class="size-3.5 text-app-accent" />
+              <span>Add another account...</span>
             </button>
+
+            <div class="my-1 border-t border-app-border"></div>
+
             <button
               type="button"
               class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 hover:bg-app-hover"
@@ -462,9 +577,25 @@
                 onSignOutGitHub();
               }}
             >
-              <IconLogOut class="size-3.5" />
-              <span>Sign out</span>
+              <IconLogOut class="size-3.5 shrink-0" />
+              <span class="truncate">
+                {savedAccounts.length > 1 ? `Sign out @${githubStatus.login}` : "Sign out"}
+              </span>
             </button>
+
+            {#if savedAccounts.length > 1}
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-app-muted hover:bg-app-hover hover:text-red-300"
+                onclick={() => {
+                  accountOpen = false;
+                  onSignOutAllGitHub();
+                }}
+              >
+                <IconLogOut class="size-3.5 shrink-0" />
+                <span>Sign out of all accounts</span>
+              </button>
+            {/if}
           </div>
         {/if}
       </div>

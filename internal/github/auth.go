@@ -34,17 +34,27 @@ var (
 	ErrEmptyToken      = errors.New("GitHub token is required")
 	ErrAuthExpired     = errors.New("authorization code expired; please start again")
 	ErrAuthDenied      = errors.New("authorization was cancelled on GitHub")
+	ErrAccountNotFound = errors.New("GitHub account not found")
 )
+
+// SavedAccount is a token-free summary of a stored GitHub account.
+type SavedAccount struct {
+	Login     string `json:"login"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatarUrl"`
+	Active    bool   `json:"active"`
+}
 
 // AccountStatus is the safe, token-free authentication state exposed to the frontend.
 type AccountStatus struct {
-	SignedIn   bool   `json:"signedIn"`
-	Login      string `json:"login"`
-	Name       string `json:"name"`
-	AvatarURL  string `json:"avatarUrl"`
-	ClientID   string `json:"clientId"`
-	HasWebFlow bool   `json:"hasWebFlow"`
-	Prompted   bool   `json:"prompted"`
+	SignedIn   bool           `json:"signedIn"`
+	Login      string         `json:"login"`
+	Name       string         `json:"name"`
+	AvatarURL  string         `json:"avatarUrl"`
+	Accounts   []SavedAccount `json:"accounts"`
+	ClientID   string         `json:"clientId"`
+	HasWebFlow bool           `json:"hasWebFlow"`
+	Prompted   bool           `json:"prompted"`
 }
 
 // DeviceCodeChallenge holds the one-time code and verification URL shown to the user.
@@ -56,13 +66,24 @@ type DeviceCodeChallenge struct {
 	deviceCode      string
 }
 
+type persistedAccount struct {
+	Token     string `json:"token"`
+	Login     string `json:"login"`
+	Name      string `json:"name,omitempty"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
+}
+
 type persistedState struct {
+	// Legacy single-account fields kept for automatic migration on read.
 	Token     string `json:"token,omitempty"`
 	Login     string `json:"login,omitempty"`
 	Name      string `json:"name,omitempty"`
 	AvatarURL string `json:"avatarUrl,omitempty"`
-	ClientID  string `json:"clientId,omitempty"`
-	Prompted  bool   `json:"prompted,omitempty"`
+
+	ActiveLogin string             `json:"activeLogin,omitempty"`
+	Accounts    []persistedAccount `json:"accounts,omitempty"`
+	ClientID    string             `json:"clientId,omitempty"`
+	Prompted    bool               `json:"prompted,omitempty"`
 }
 
 // Store manages persisted GitHub authentication state and OAuth API calls.
@@ -103,11 +124,15 @@ func (s *Store) Status() AccountStatus {
 	return s.toStatus(st)
 }
 
-// Token returns the stored GitHub OAuth / personal access token for backend API operations.
+// Token returns the active account's GitHub OAuth / personal access token for backend API operations.
 func (s *Store) Token() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.readLocked().Token
+	active, ok := activeAccount(s.readLocked())
+	if !ok {
+		return ""
+	}
+	return active.Token
 }
 
 // MarkPrompted records that the first-launch GitHub sign-in prompt has been shown.
@@ -131,11 +156,78 @@ func (s *Store) SetClientID(clientID string) AccountStatus {
 	return s.toStatus(st)
 }
 
-// SignOut clears the stored token and user profile while remembering ClientID and Prompted.
+// SwitchAccount changes the active GitHub account to login (case-insensitive) without re-authenticating.
+func (s *Store) SwitchAccount(login string) (AccountStatus, error) {
+	target := strings.TrimSpace(login)
+	if target == "" {
+		return s.Status(), ErrAccountNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.readLocked()
+	for _, acc := range st.Accounts {
+		if strings.EqualFold(acc.Login, target) {
+			st.ActiveLogin = acc.Login
+			st.Prompted = true
+			s.writeLocked(st)
+			s.resetAvatarCache()
+			return s.toStatus(st), nil
+		}
+	}
+	return s.toStatus(st), fmt.Errorf("%w: @%s", ErrAccountNotFound, target)
+}
+
+// RemoveAccount removes one stored GitHub account by login.
+// If the removed account was active and other accounts remain, the next saved account becomes active.
+func (s *Store) RemoveAccount(login string) AccountStatus {
+	target := strings.TrimSpace(login)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.readLocked()
+	if target != "" && len(st.Accounts) > 0 {
+		kept := make([]persistedAccount, 0, len(st.Accounts))
+		for _, acc := range st.Accounts {
+			if !strings.EqualFold(acc.Login, target) {
+				kept = append(kept, acc)
+			}
+		}
+		st.Accounts = kept
+	}
+	st = normalizeState(st)
+	st.Prompted = true
+	s.writeLocked(st)
+	s.resetAvatarCache()
+	return s.toStatus(st)
+}
+
+// SignOut removes the currently active GitHub account (promoting the next saved account if any remain).
 func (s *Store) SignOut() AccountStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.readLocked()
+	if st.ActiveLogin != "" && len(st.Accounts) > 0 {
+		kept := make([]persistedAccount, 0, len(st.Accounts))
+		for _, acc := range st.Accounts {
+			if !strings.EqualFold(acc.Login, st.ActiveLogin) {
+				kept = append(kept, acc)
+			}
+		}
+		st.Accounts = kept
+	}
+	st = normalizeState(st)
+	st.Prompted = true
+	s.writeLocked(st)
+	s.resetAvatarCache()
+	return s.toStatus(st)
+}
+
+// SignOutAll removes all saved GitHub accounts while remembering ClientID and Prompted.
+func (s *Store) SignOutAll() AccountStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.readLocked()
+	st.Accounts = nil
+	st.ActiveLogin = ""
 	st.Token = ""
 	st.Login = ""
 	st.Name = ""
@@ -395,11 +487,26 @@ func (s *Store) SignInWithToken(ctx context.Context, rawToken string) (AccountSt
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.readLocked()
-	st.Token = token
-	st.Login = user.Login
-	st.Name = user.Name
-	st.AvatarURL = user.AvatarURL
+	entry := persistedAccount{
+		Token:     token,
+		Login:     user.Login,
+		Name:      user.Name,
+		AvatarURL: user.AvatarURL,
+	}
+	replaced := false
+	for i, acc := range st.Accounts {
+		if strings.EqualFold(acc.Login, user.Login) {
+			st.Accounts[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		st.Accounts = append(st.Accounts, entry)
+	}
+	st.ActiveLogin = user.Login
 	st.Prompted = true
+	st = normalizeState(st)
 	s.writeLocked(st)
 	s.resetAvatarCache()
 	return s.toStatus(st), nil
@@ -447,7 +554,78 @@ func (s *Store) fetchAuthenticatedUser(ctx context.Context, token string) (githu
 	return u, nil
 }
 
+func normalizeState(st persistedState) persistedState {
+	cleaned := make([]persistedAccount, 0, len(st.Accounts)+1)
+	seen := make(map[string]struct{}, len(st.Accounts)+1)
+
+	addUnique := func(acc persistedAccount) {
+		acc.Token = strings.TrimSpace(acc.Token)
+		acc.Login = strings.TrimSpace(acc.Login)
+		if acc.Token == "" || acc.Login == "" {
+			return
+		}
+		key := strings.ToLower(acc.Login)
+		if _, exists := seen[key]; exists {
+			return
+		}
+		seen[key] = struct{}{}
+		cleaned = append(cleaned, acc)
+	}
+
+	for _, acc := range st.Accounts {
+		addUnique(acc)
+	}
+	if st.Token != "" && st.Login != "" {
+		addUnique(persistedAccount{
+			Token:     st.Token,
+			Login:     st.Login,
+			Name:      st.Name,
+			AvatarURL: st.AvatarURL,
+		})
+		if st.ActiveLogin == "" {
+			st.ActiveLogin = st.Login
+		}
+	}
+
+	st.Token = ""
+	st.Login = ""
+	st.Name = ""
+	st.AvatarURL = ""
+	st.Accounts = cleaned
+
+	if len(st.Accounts) == 0 {
+		st.ActiveLogin = ""
+		return st
+	}
+
+	canonicalActive := ""
+	for _, acc := range st.Accounts {
+		if strings.EqualFold(acc.Login, st.ActiveLogin) {
+			canonicalActive = acc.Login
+			break
+		}
+	}
+	if canonicalActive == "" {
+		canonicalActive = st.Accounts[0].Login
+	}
+	st.ActiveLogin = canonicalActive
+	return st
+}
+
+func activeAccount(st persistedState) (persistedAccount, bool) {
+	if st.ActiveLogin == "" || len(st.Accounts) == 0 {
+		return persistedAccount{}, false
+	}
+	for _, acc := range st.Accounts {
+		if strings.EqualFold(acc.Login, st.ActiveLogin) && acc.Token != "" && acc.Login != "" {
+			return acc, true
+		}
+	}
+	return persistedAccount{}, false
+}
+
 func (s *Store) toStatus(st persistedState) AccountStatus {
+	st = normalizeState(st)
 	cid := strings.TrimSpace(st.ClientID)
 	if cid == "" {
 		cid = strings.TrimSpace(os.Getenv("GITGUMMY_GITHUB_CLIENT_ID"))
@@ -455,11 +633,22 @@ func (s *Store) toStatus(st persistedState) AccountStatus {
 	if cid == "" {
 		cid = strings.TrimSpace(DefaultClientID)
 	}
+	active, hasActive := activeAccount(st)
+	accounts := make([]SavedAccount, 0, len(st.Accounts))
+	for _, acc := range st.Accounts {
+		accounts = append(accounts, SavedAccount{
+			Login:     acc.Login,
+			Name:      acc.Name,
+			AvatarURL: acc.AvatarURL,
+			Active:    hasActive && strings.EqualFold(acc.Login, active.Login),
+		})
+	}
 	return AccountStatus{
-		SignedIn:   st.Token != "" && st.Login != "",
-		Login:      st.Login,
-		Name:       st.Name,
-		AvatarURL:  st.AvatarURL,
+		SignedIn:   hasActive,
+		Login:      active.Login,
+		Name:       active.Name,
+		AvatarURL:  active.AvatarURL,
+		Accounts:   accounts,
 		ClientID:   cid,
 		HasWebFlow: cid != "" && s.ResolveClientSecret() != "",
 		Prompted:   st.Prompted,
@@ -475,10 +664,11 @@ func (s *Store) readLocked() persistedState {
 	if err := json.Unmarshal(data, &st); err != nil {
 		return persistedState{}
 	}
-	return st
+	return normalizeState(st)
 }
 
 func (s *Store) writeLocked(st persistedState) {
+	st = normalizeState(st)
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return
 	}

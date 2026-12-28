@@ -180,3 +180,100 @@ func TestMaskAndDecodeClientSecret(t *testing.T) {
 		t.Fatalf("DecodeClientSecret mismatch: got %q, want %q", got, sample)
 	}
 }
+
+func TestMultiAccountSwitchMigrateAndRemove(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "github.json")
+
+	// Seed a legacy single-account github.json file to verify seamless migration.
+	legacyJSON := `{"token":"gho_legacy_1","login":"Rhaluk","name":"Haluk Personal","avatarUrl":"https://avatars/1","prompted":true}`
+	if err := os.WriteFile(storePath, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatalf("WriteFile legacy failed: %v", err)
+	}
+
+	store := NewStore(storePath)
+	store.httpClient = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Content-Type", "application/json")
+			switch req.Header.Get("Authorization") {
+			case "Bearer gho_work_2":
+				_ = json.NewEncoder(rec).Encode(map[string]any{
+					"login":      "haluk-work",
+					"name":       "Haluk Work",
+					"avatar_url": "https://avatars/2",
+				})
+			case "Bearer gho_legacy_refreshed":
+				_ = json.NewEncoder(rec).Encode(map[string]any{
+					"login":      "Rhaluk",
+					"name":       "Haluk Updated",
+					"avatar_url": "https://avatars/1b",
+				})
+			default:
+				rec.WriteHeader(http.StatusUnauthorized)
+			}
+			return rec.Result(), nil
+		}),
+	}
+
+	// 1. Legacy single-account JSON migrates cleanly to Accounts[0].
+	st0 := store.Status()
+	if !st0.SignedIn || st0.Login != "Rhaluk" || len(st0.Accounts) != 1 || !st0.Accounts[0].Active {
+		t.Fatalf("unexpected migrated status: %+v", st0)
+	}
+	if store.Token() != "gho_legacy_1" {
+		t.Fatalf("unexpected legacy token: %q", store.Token())
+	}
+
+	// 2. Sign in a second account -> becomes active while keeping the first saved.
+	ctx := context.Background()
+	st1, err := store.SignInWithToken(ctx, "gho_work_2")
+	if err != nil {
+		t.Fatalf("SignInWithToken second account failed: %v", err)
+	}
+	if st1.Login != "haluk-work" || len(st1.Accounts) != 2 {
+		t.Fatalf("expected 2 accounts with haluk-work active, got %+v", st1)
+	}
+	if store.Token() != "gho_work_2" {
+		t.Fatalf("expected active token gho_work_2, got %q", store.Token())
+	}
+
+	// Verify authorize URL includes prompt=select_account when accounts exist.
+	pkce, _ := generatePKCE()
+	u := buildAuthorizeURL("https://github.com", DefaultClientID, "http://127.0.0.1:12345", pkce, len(st1.Accounts) > 0)
+	if !strings.Contains(u, "prompt=select_account") {
+		t.Fatalf("expected prompt=select_account in authorize URL, got %s", u)
+	}
+
+	// 3. Instant switch back to first account (case-insensitive login).
+	switched, err := store.SwitchAccount("rhaluk")
+	if err != nil {
+		t.Fatalf("SwitchAccount failed: %v", err)
+	}
+	if switched.Login != "Rhaluk" || store.Token() != "gho_legacy_1" {
+		t.Fatalf("expected Rhaluk active with legacy token, got status=%+v tok=%q", switched, store.Token())
+	}
+
+	// 4. Re-authenticating an existing account updates it in place without duplicating.
+	updated, err := store.SignInWithToken(ctx, "gho_legacy_refreshed")
+	if err != nil {
+		t.Fatalf("SignInWithToken refresh failed: %v", err)
+	}
+	if len(updated.Accounts) != 2 || updated.Name != "Haluk Updated" || store.Token() != "gho_legacy_refreshed" {
+		t.Fatalf("expected in-place account update, got %+v", updated)
+	}
+
+	// 5. Removing active account promotes the remaining saved account automatically.
+	afterRemoveActive := store.RemoveAccount("Rhaluk")
+	if !afterRemoveActive.SignedIn || afterRemoveActive.Login != "haluk-work" || len(afterRemoveActive.Accounts) != 1 {
+		t.Fatalf("expected fallback to haluk-work after removing Rhaluk, got %+v", afterRemoveActive)
+	}
+	if store.Token() != "gho_work_2" {
+		t.Fatalf("expected gho_work_2 after fallback, got %q", store.Token())
+	}
+
+	// 6. SignOutAll clears everything.
+	afterAll := store.SignOutAll()
+	if afterAll.SignedIn || len(afterAll.Accounts) != 0 || store.Token() != "" {
+		t.Fatalf("expected empty signed-out state after SignOutAll, got %+v", afterAll)
+	}
+}

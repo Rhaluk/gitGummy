@@ -1022,14 +1022,73 @@
     }
   }
 
-  async function signOutGitHub() {
+  function applyGitHubAccountStatus(next: AccountStatus) {
+    const prevLogin = (githubStatus?.login ?? "").toLowerCase();
+    const nextLogin = (next.login ?? "").toLowerCase();
+    const accountChanged = prevLogin !== nextLogin || !!githubStatus?.signedIn !== next.signedIn;
+    githubStatus = next;
+    if (!accountChanged) return;
+
     resetAvatars();
     githubNotifications = [];
     notificationsError = "";
     seededGitHubNotifs = false;
     seenGitHubUnreadIds.clear();
-    githubStatus = await GitHubService.SignOut().catch(() => githubStatus);
-    recordActivity("info", "Signed out of GitHub", { repo: "GitHub" });
+    lastNotifFetchMs = 0;
+    if (next.signedIn) {
+      void refreshGitHubNotifications(false);
+    }
+  }
+
+  async function switchGitHubAccount(login: string) {
+    if (!login || githubStatus?.login?.toLowerCase() === login.toLowerCase()) return;
+    try {
+      const next = await GitHubService.SwitchAccount(login);
+      applyGitHubAccountStatus(next);
+      syncNote = `Switched GitHub account to @${next.login}`;
+      recordActivity("info", `Switched GitHub account to @${next.login}`, { repo: "GitHub" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      error = msg;
+      recordActivity("error", `Failed to switch to @${login}`, { detail: msg, repo: "GitHub" });
+    }
+  }
+
+  async function removeGitHubAccount(login: string) {
+    if (!login) return;
+    const wasActive = githubStatus?.login?.toLowerCase() === login.toLowerCase();
+    try {
+      const next = await GitHubService.RemoveAccount(login);
+      applyGitHubAccountStatus(next);
+      if (wasActive && next.signedIn) {
+        syncNote = `Signed out @${login} · Switched to @${next.login}`;
+        recordActivity("info", `Signed out @${login} · Switched to @${next.login}`, { repo: "GitHub" });
+      } else {
+        recordActivity("info", `Removed GitHub account @${login}`, { repo: "GitHub" });
+      }
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function signOutGitHub() {
+    const prev = githubStatus?.login ?? "";
+    const next = await GitHubService.SignOut().catch(() => null);
+    if (!next) return;
+    applyGitHubAccountStatus(next);
+    if (next.signedIn && prev) {
+      syncNote = `Signed out @${prev} · Switched to @${next.login}`;
+      recordActivity("info", `Signed out @${prev} · Switched to @${next.login}`, { repo: "GitHub" });
+    } else {
+      recordActivity("info", prev ? `Signed out @${prev}` : "Signed out of GitHub", { repo: "GitHub" });
+    }
+  }
+
+  async function signOutAllGitHub() {
+    const next = await GitHubService.SignOutAll().catch(() => null);
+    if (!next) return;
+    applyGitHubAccountStatus(next);
+    recordActivity("info", "Signed out of all GitHub accounts", { repo: "GitHub" });
   }
 </script>
 
@@ -1056,7 +1115,10 @@
     onOpenPath={openRepoPath}
     onClearRecent={clearRecent}
     onOpenGitHubAuth={() => (githubModalOpen = true)}
+    onSwitchGitHubAccount={(login) => void switchGitHubAccount(login)}
+    onRemoveGitHubAccount={(login) => void removeGitHubAccount(login)}
     onSignOutGitHub={signOutGitHub}
+    onSignOutAllGitHub={() => void signOutAllGitHub()}
     onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
     onOpenSettings={() => openSettings("appearance")}
     settingsShortcut={formatShortcut(settings.shortcuts.openSettings, isMac)}
@@ -1194,6 +1256,7 @@
               refs={refsInfo?.refs ?? []}
               remoteCount={remoteInfos.length}
               signedIn={!!githubStatus?.signedIn}
+              accountLogin={githubStatus?.login ?? ""}
               onOpenGitHubAuth={() => (githubModalOpen = true)}
               onReleaseActivity={(level, title, detail) => recordActivity(level, title, { detail })}
               onTagsMayHaveChanged={() => {
@@ -1316,12 +1379,12 @@
     <GitHubAuthModal
       status={githubStatus}
       onAuthenticated={(next) => {
-        githubStatus = next;
+        applyGitHubAccountStatus(next);
         githubModalOpen = false;
         syncNote = `Signed in to GitHub as @${next.login}`;
         recordActivity("success", `Signed in to GitHub as @${next.login}`, { repo: "GitHub" });
-        void refreshGitHubNotifications(false);
       }}
+      onSwitchAccount={(login) => void switchGitHubAccount(login)}
       onClose={closeGitHubModal}
     />
   {/if}
@@ -1333,7 +1396,10 @@
       {githubStatus}
       onChange={(next) => (settings = next)}
       onOpenGitHubAuth={() => (githubModalOpen = true)}
+      onSwitchGitHubAccount={(login) => void switchGitHubAccount(login)}
+      onRemoveGitHubAccount={(login) => void removeGitHubAccount(login)}
       onSignOutGitHub={signOutGitHub}
+      onSignOutAllGitHub={() => void signOutAllGitHub()}
       onClose={() => (settingsOpen = false)}
     />
   {/if}

@@ -176,13 +176,41 @@ func (g *GitHubService) SignInWithToken(token string) (github.AccountStatus, err
 	return g.store.SignInWithToken(ctx, token)
 }
 
-// SignOut removes the stored GitHub token and profile.
+// SwitchAccount switches the active GitHub account to login without re-authenticating.
+func (g *GitHubService) SwitchAccount(login string) (github.AccountStatus, error) {
+	if g.store == nil {
+		return github.AccountStatus{}, errors.New("GitHub store not initialized")
+	}
+	g.CancelDeviceAuth()
+	return g.store.SwitchAccount(login)
+}
+
+// RemoveAccount removes a single saved GitHub account by login.
+// If it was the active account and another saved account exists, GitGummy switches to the remaining account.
+func (g *GitHubService) RemoveAccount(login string) github.AccountStatus {
+	g.CancelDeviceAuth()
+	if g.store == nil {
+		return github.AccountStatus{Prompted: true}
+	}
+	return g.store.RemoveAccount(login)
+}
+
+// SignOut removes the currently active GitHub account (or switches to the next saved account if any remain).
 func (g *GitHubService) SignOut() github.AccountStatus {
 	g.CancelDeviceAuth()
 	if g.store == nil {
 		return github.AccountStatus{Prompted: true}
 	}
 	return g.store.SignOut()
+}
+
+// SignOutAll removes all saved GitHub accounts.
+func (g *GitHubService) SignOutAll() github.AccountStatus {
+	g.CancelDeviceAuth()
+	if g.store == nil {
+		return github.AccountStatus{Prompted: true}
+	}
+	return g.store.SignOutAll()
 }
 
 // OpenGitHubURL opens a github.com URL in the user's system browser.

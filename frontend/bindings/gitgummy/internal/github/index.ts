@@ -10,5 +10,6 @@ export type {
     NotificationItem,
     ReleaseAsset,
     ReleaseItem,
-    ReleaseNotesPreview
+    ReleaseNotesPreview,
+    SavedAccount
 } from "./models.js";

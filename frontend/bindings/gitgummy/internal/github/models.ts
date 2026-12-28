@@ -9,6 +9,7 @@ export interface AccountStatus {
     "login": string;
     "name": string;
     "avatarUrl": string;
+    "accounts": SavedAccount[] | null;
     "clientId": string;
     "hasWebFlow": boolean;
     "prompted": boolean;
@@ -121,4 +122,14 @@ export interface ReleaseItem {
 export interface ReleaseNotesPreview {
     "name": string;
     "body": string;
+}
+
+/**
+ * SavedAccount is a token-free summary of a stored GitHub account.
+ */
+export interface SavedAccount {
+    "login": string;
+    "name": string;
+    "avatarUrl": string;
+    "active": boolean;
 }
