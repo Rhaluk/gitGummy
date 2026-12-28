@@ -9,6 +9,8 @@
   import IconDown from "~icons/lucide/chevron-down";
   import IconX from "~icons/lucide/x";
   import IconCheck from "~icons/lucide/check";
+  import IconBranch from "~icons/lucide/git-branch";
+  import IconMerge from "~icons/lucide/git-merge";
   import IconPencil from "~icons/lucide/pencil";
   import IconTag from "~icons/lucide/tag";
   import IconCloud from "~icons/lucide/cloud";
@@ -48,12 +50,11 @@
     onNeedAvatars?: (queries: AvatarRequest[]) => void;
   } = $props();
 
-  const ROW_H = 48;
-  const OVERSCAN = 10;
+  const ROW_H = 44;
+  const OVERSCAN = 12;
   const MAX_LANES = 24;
-  const NODE_R = 5;
-  const laneW = $derived(showAvatars ? 22 : 14);
-  const padX = $derived(showAvatars ? 6 : 5);
+  const laneW = $derived(showAvatars ? 22 : 16);
+  const padX = 10;
   let brokenAvatars = $state<Record<string, boolean>>({});
   const PALETTE = ["#3aa0d8", "#e5534b", "#57ab5a", "#d29922", "#b083f0", "#39c5cf", "#f47067", "#e275ad", "#3aa0d8"];
 
@@ -82,7 +83,7 @@
   let scrollTop = $state(0);
   let viewH = $state(0);
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
-  const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN));
+  const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + (viewH || 700)) / ROW_H) + OVERSCAN));
   const visible = $derived(Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k));
   let scroller: HTMLDivElement | undefined = $state();
 
@@ -118,9 +119,9 @@
   // ---- Search: subject, author and hash of every loaded commit. ----
   let searchOpen = $state(false);
   let query = $state("");
-  let activeQuery = $state(""); // query after a short pause in typing
-  let current = $state(-1); // position in `matches` of the highlighted result
-  let landed = false; // whether `current` has been selected yet
+  let activeQuery = $state("");
+  let current = $state(-1);
+  let landed = false;
   let searchInput: HTMLInputElement | undefined = $state();
 
   /** Scroll a commit into view (e.g. picked from the sidebar). */
@@ -163,7 +164,6 @@
   });
   const wipOffset = $derived(showWip ? 1 : 0);
 
-  // A new query shows its first result without selecting it.
   $effect(() => {
     const m = matches;
     untrack(() => {
@@ -173,10 +173,8 @@
     });
   });
 
-  /** Step through results; the result reached is selected, opening its details. */
   function step(dir: 1 | -1) {
     if (!matches || matches.length === 0) return;
-    // The first step after a new query selects the result already shown.
     if (landed || current < 0) current = (current + dir + matches.length) % matches.length;
     landed = true;
     const i = matches[current];
@@ -189,13 +187,11 @@
       e.preventDefault();
       closeSearch();
     } else if (e.key === "Tab" && matches && matches.length > 0) {
-      // Tab steps through results like Enter; with no results it moves focus as usual.
       e.preventDefault();
       step(e.shiftKey ? -1 : 1);
     } else if (e.key === "Enter" || e.key === "ArrowDown") {
       e.preventDefault();
       if (query.trim() !== activeQuery) {
-        // Typed faster than the pause: search now, then land on the first result.
         activeQuery = query.trim();
         void tick().then(() => step(1));
       } else step(e.shiftKey ? -1 : 1);
@@ -205,8 +201,6 @@
     }
   }
 
-  // The graph column fits the lanes in use around the viewport, not the widest
-  // point of the whole history; steps of 4 lanes keep it from jittering.
   const lanesShown = $derived.by(() => {
     const { lane, edgeStart, edges } = layout;
     let max = 0;
@@ -215,51 +209,123 @@
       if (edges[i] > max) max = edges[i];
       if (edges[i + 1] > max) max = edges[i + 1];
     }
-    return Math.min(MAX_LANES, Math.ceil((max + 1) / 4) * 4);
+    return Math.min(MAX_LANES, Math.max(2, Math.ceil((max + 1) / 2) * 2));
   });
-  const graphW = $derived(lanesShown * laneW + padX * 2);
+  const graphW = $derived(Math.max(64, lanesShown * laneW + padX * 2));
 
-  type Seg = { d: string; color: number };
-  /** Lines from the previous row's center to this row's center (plus, on the last row, down to its bottom). */
-  function segments(r: number): Seg[] {
-    const out: Seg[] = [];
-    const add = (from: number, to: number, color: number, y0: number, y1: number) => {
-      if (from >= MAX_LANES && to >= MAX_LANES) return;
-      const a = laneX(from);
-      const b = laneX(to);
-      const ym = (y0 + y1) / 2;
-      out.push({ d: a === b ? `M${a} ${y0}V${y1}` : `M${a} ${y0}C${a} ${ym} ${b} ${ym} ${b} ${y1}`, color });
-    };
-    const { edgeStart, edges } = layout;
-    for (let e = edgeStart[r]; e < edgeStart[r + 1]; e++) {
-      add(edges[e * 3], edges[e * 3 + 1], edges[e * 3 + 2], -ROW_H / 2, ROW_H / 2);
-    }
-    if (r === rows.length - 1) {
-      // Lines toward parents that are not loaded (yet) run off the bottom.
-      for (let e = edgeStart[r + 1]; e < edgeStart[r + 2]; e++) {
-        add(edges[e * 3], edges[e * 3 + 1], edges[e * 3 + 2], ROW_H / 2, ROW_H);
-      }
-    }
-    return out;
+  type RailSeg = { d: string; color: number; curved: boolean };
+
+  /**
+   * Metro-rail curve between (x0, y0) and (x1, y1) where y1 - y0 = ROW_H.
+   * Each row renders both incoming [-ROW_H/2 .. ROW_H/2] and outgoing
+   * [ROW_H/2 .. 3*ROW_H/2] halves inside a clipped [0, ROW_H] SVG underneath
+   * its own node/avatar, so lines never paint on top of neighbor nodes.
+   */
+  function metroPath(x0: number, x1: number, y0: number, y1: number): string {
+    if (x0 === x1) return `M${x0} ${y0}V${y1}`;
+    const ym = (y0 + y1) / 2;
+    const bend = 11;
+    return `M${x0} ${y0}L${x0} ${ym - bend}C${x0} ${ym} ${x1} ${ym} ${x1} ${ym + bend}L${x1} ${y1}`;
   }
 
-  const kindOrder: Record<string, number> = { branch: 0, tag: 1, remote: 2 };
-  function badges(hash: string): Ref[] {
-    const refs = refsByHash.get(hash);
-    if (!refs) return [];
-    return [...refs].sort((a, b) => {
-      const cur = Number(b.kind === "branch" && b.name === branch) - Number(a.kind === "branch" && a.name === branch);
-      return cur || kindOrder[a.kind] - kindOrder[b.kind] || a.name.localeCompare(b.name);
-    });
+  function rowRails(r: number): { straight: RailSeg[]; curved: RailSeg[] } {
+    const straight: RailSeg[] = [];
+    const curved: RailSeg[] = [];
+    const pushSeg = (from: number, to: number, color: number, y0: number, y1: number) => {
+      if (from >= MAX_LANES && to >= MAX_LANES) return;
+      const x0 = laneX(from);
+      const x1 = laneX(to);
+      const isCurved = x0 !== x1;
+      const seg: RailSeg = { d: metroPath(x0, x1, y0, y1), color, curved: isCurved };
+      if (isCurved) curved.push(seg);
+      else straight.push(seg);
+    };
+
+    const { edgeStart, edges } = layout;
+    for (let e = edgeStart[r]; e < edgeStart[r + 1]; e++) {
+      pushSeg(edges[e * 3], edges[e * 3 + 1], edges[e * 3 + 2], -ROW_H / 2, ROW_H / 2);
+    }
+    for (let e = edgeStart[r + 1]; e < edgeStart[r + 2]; e++) {
+      pushSeg(edges[e * 3], edges[e * 3 + 1], edges[e * 3 + 2], ROW_H / 2, (3 * ROW_H) / 2);
+    }
+    return { straight, curved };
+  }
+
+  type DisplayBadge = {
+    key: string;
+    label: string;
+    kind: "head-branch" | "branch" | "remote" | "tag";
+    syncedRemote: boolean;
+    tooltip: string;
+  };
+
+  function buildBadges(hash: string): { shown: DisplayBadge[]; extraCount: number; allTooltip: string } {
+    const raw = refsByHash.get(hash);
+    if (!raw || raw.length === 0) return { shown: [], extraCount: 0, allTooltip: "" };
+
+    const locals = raw.filter((r) => r.kind === "branch");
+    const remotes = raw.filter((r) => r.kind === "remote");
+    const tags = raw.filter((r) => r.kind === "tag");
+
+    const consumedRemotes = new Set<string>();
+    const list: DisplayBadge[] = [];
+
+    const sortedLocals = [...locals].sort(
+      (a, b) => Number(b.name === branch) - Number(a.name === branch) || a.name.localeCompare(b.name),
+    );
+
+    for (const loc of sortedLocals) {
+      const matchingRemotes = remotes.filter((rem) => rem.name.endsWith("/" + loc.name));
+      for (const mr of matchingRemotes) consumedRemotes.add(mr.name);
+      const isCurrent = loc.name === branch && hash === head;
+      list.push({
+        key: `b:${loc.name}`,
+        label: loc.name,
+        kind: isCurrent ? "head-branch" : "branch",
+        syncedRemote: matchingRemotes.length > 0,
+        tooltip:
+          matchingRemotes.length > 0
+            ? `${loc.name} (synced with ${matchingRemotes.map((m) => m.name).join(", ")})`
+            : loc.name,
+      });
+    }
+
+    for (const tag of [...tags].sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }))) {
+      list.push({
+        key: `t:${tag.name}`,
+        label: tag.name,
+        kind: "tag",
+        syncedRemote: false,
+        tooltip: `Tag: ${tag.name}`,
+      });
+    }
+
+    for (const rem of [...remotes].sort((a, b) => a.name.localeCompare(b.name))) {
+      if (consumedRemotes.has(rem.name)) continue;
+      list.push({
+        key: `r:${rem.name}`,
+        label: rem.name,
+        kind: "remote",
+        syncedRemote: false,
+        tooltip: `Remote: ${rem.name}`,
+      });
+    }
+
+    return {
+      shown: list.slice(0, 3),
+      extraCount: Math.max(0, list.length - 3),
+      allTooltip: raw.map((r) => r.name).join("\n"),
+    };
   }
 </script>
 
 <section class="@container flex min-w-0 flex-1 flex-col bg-app-bg">
   <div class="flex h-8 shrink-0 items-center border-b border-app-border font-mono text-[11px] tracking-wide text-app-muted">
-    <div class="w-44 @max-2xl:w-28 shrink-0 border-r border-app-border px-3">BRANCH / TAG</div>
-    <div class="shrink-0 truncate border-r border-app-border px-2" style="width: {Math.max(graphW, 56)}px">GRAPH</div>
-    <div class="flex-1 px-3">COMMIT MESSAGE / AUTHOR</div>
-    <div class="w-32 shrink-0 @max-xl:hidden px-3">DATE</div>
+    <div class="shrink-0 truncate border-r border-app-border px-3" style="width: {graphW}px">GRAPH</div>
+    <div class="min-w-0 flex-1 px-3">COMMIT MESSAGE</div>
+    <div class="w-40 shrink-0 border-l border-app-border px-3 @max-lg:hidden">AUTHOR</div>
+    <div class="w-24 shrink-0 border-l border-app-border px-3 @max-md:hidden">SHA</div>
+    <div class="w-28 shrink-0 border-l border-app-border px-3 text-right @max-xl:hidden">DATE</div>
   </div>
 
   {#if searchOpen}
@@ -327,120 +393,185 @@
           {#each visible as r (rows[r].hash)}
             {@const c = rows[r]}
             {@const isWip = c.hash === WIP}
+            {@const isHead = !isWip && c.hash === head}
+            {@const isMerge = !isWip && c.parents.length > 1}
+            {@const isSelected = selected === c.hash}
             {@const color = PALETTE[layout.color[r]]}
-            {@const refs = isWip ? [] : badges(c.hash)}
+            {@const rails = rowRails(r)}
+            {@const cx = laneX(layout.lane[r])}
+            {@const cy = ROW_H / 2}
+            {@const badgeInfo = isWip ? { shown: [], extraCount: 0, allTooltip: "" } : buildBadges(c.hash)}
             {@const ci = r - wipOffset}
             {@const dimmed = isMatch !== null && (isWip || isMatch[ci] === 0)}
             {@const isCurrent = matches !== null && current >= 0 && matches[current] === ci && !isWip}
+            {@const avatarUrl = !isWip && showAvatars ? avatars[authorAvatarKey(c.author, c.email)] : ""}
+            {@const hasAvatar = !!avatarUrl && !brokenAvatars[avatarUrl]}
+
             <button
-              class="flex w-full items-center border-b border-app-border/40 text-left text-sm hover:bg-app-hover {selected === c.hash
+              class="relative flex w-full items-stretch border-b border-app-border/40 text-left text-sm hover:bg-app-hover {isSelected
                 ? 'bg-app-accent/15'
                 : ''} {isCurrent ? 'outline outline-1 -outline-offset-1 outline-app-accent' : ''}"
               style="height: {ROW_H}px"
               onclick={() => (isWip ? onSelectWip() : onSelectCommit(c.hash))}
             >
-              <!-- Non-matches fade their text only: fading the graph would break its lines. -->
-              <div class="flex w-44 @max-2xl:w-28 shrink-0 items-center gap-1 overflow-hidden px-2 {dimmed ? 'opacity-35' : ''}">
-                {#if isWip}
-                  <span class="inline-flex items-center gap-1 rounded border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
-                    <IconPencil class="size-3" />WIP
-                  </span>
-                {:else if refs.length > 0}
-                  {@const ref = refs[0]}
-                  <span
-                    class="inline-flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 text-xs font-medium {ref.kind === 'branch'
-                      ? 'text-white'
-                      : 'border'}"
-                    style={ref.kind === "branch"
-                      ? `background: ${color}cc`
-                      : ref.kind === "tag"
-                        ? "border-color: #d2992288; color: #d29922"
-                        : `border-color: ${color}88; color: ${color}`}
-                    title={refs.map((x) => x.name).join("\n")}
-                  >
-                    {#if ref.kind === "branch" && ref.name === branch && c.hash === head}
-                      <IconCheck class="size-3 shrink-0" />
-                    {:else if ref.kind === "tag"}
-                      <IconTag class="size-3 shrink-0" />
-                    {:else if ref.kind === "remote"}
-                      <IconCloud class="size-3 shrink-0" />
-                    {/if}
-                    <span class="truncate">{ref.name}</span>
-                  </span>
-                  {#if refs.length > 1}
-                    <span class="shrink-0 text-[11px] text-app-muted" title={refs.map((x) => x.name).join("\n")}>
-                      +{refs.length - 1}
-                    </span>
-                  {/if}
-                {/if}
-              </div>
-
-              <div class="relative h-full shrink-0" style="width: {Math.max(graphW, 56)}px">
-                <svg class="absolute top-0 left-0 overflow-visible" width={graphW} height={ROW_H} aria-hidden="true">
-                  {#each segments(r) as seg, k (k)}
+              <!-- Graph Rail Column (clipped per row so lines never paint over neighbor nodes or avatars) -->
+              <div class="relative h-full shrink-0 overflow-hidden border-r border-app-border/50" style="width: {graphW}px">
+                <svg class="block" width={graphW} height={ROW_H} aria-hidden="true">
+                  {#each rails.straight as seg, k (`s:${k}`)}
                     <path
                       d={seg.d}
                       fill="none"
                       stroke={PALETTE[seg.color]}
                       stroke-width="2"
+                      stroke-linecap="round"
                       stroke-dasharray={seg.color === WIP_COLOR ? "3 3" : undefined}
                     />
                   {/each}
+
+                  {#each rails.curved as seg, k (`c:${k}`)}
+                    <path d={seg.d} fill="none" stroke="var(--color-app-bg)" stroke-width="5" stroke-linecap="round" />
+                    <path
+                      d={seg.d}
+                      fill="none"
+                      stroke={PALETTE[seg.color]}
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-dasharray={seg.color === WIP_COLOR ? "3 3" : undefined}
+                    />
+                  {/each}
+
                   {#if isWip}
+                    <circle cx={cx} cy={cy} r="7.5" fill="var(--color-app-bg)" />
                     <circle
-                      cx={laneX(layout.lane[r])}
-                      cy={ROW_H / 2}
-                      r={NODE_R}
+                      cx={cx}
+                      cy={cy}
+                      r="5.5"
                       fill="var(--color-app-bg)"
                       stroke={PALETTE[WIP_COLOR]}
                       stroke-width="2"
-                      stroke-dasharray="2 2"
+                      stroke-dasharray="2.5 2"
                     />
-                  {:else}
-                    <circle
-                      cx={laneX(layout.lane[r])}
-                      cy={ROW_H / 2}
-                      r={c.parents.length > 1 ? NODE_R - 1.5 : NODE_R}
-                      fill={color}
-                      stroke={c.hash === head ? "var(--color-app-text)" : "var(--color-app-bg)"}
-                      stroke-width={c.hash === head ? 2 : 1.5}
-                    />
+                  {:else if !hasAvatar}
+                    <circle cx={cx} cy={cy} r={isHead ? 8 : 6.5} fill="var(--color-app-bg)" />
+                    {#if isHead}
+                      <circle cx={cx} cy={cy} r="6.25" fill="var(--color-app-bg)" stroke={color} stroke-width="2.25" />
+                      <circle cx={cx} cy={cy} r="2.75" fill="var(--color-app-text)" />
+                    {:else if isMerge}
+                      <circle cx={cx} cy={cy} r="5.25" fill="var(--color-app-bg)" stroke={color} stroke-width="2" />
+                      <circle cx={cx} cy={cy} r="2" fill={color} />
+                    {:else}
+                      <circle cx={cx} cy={cy} r="4.5" fill="var(--color-app-bg)" stroke={color} stroke-width="2.25" />
+                    {/if}
                   {/if}
                 </svg>
-                {#if !isWip && showAvatars}
-                  {@const avatarUrl = avatars[authorAvatarKey(c.author, c.email)]}
-                  {#if avatarUrl && !brokenAvatars[avatarUrl]}
-                    <img
-                      src={avatarUrl}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      referrerpolicy="no-referrer"
-                      onerror={() => (brokenAvatars[avatarUrl] = true)}
-                      class="pointer-events-none absolute top-1/2 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-app-bg object-cover"
-                      style="left: {laneX(layout.lane[r])}px; border: 2px solid {color}; box-shadow: 0 0 0 1.5px {c.hash === head
-                        ? 'var(--color-app-text)'
-                        : 'var(--color-app-bg)'};"
-                    />
-                  {/if}
+
+                {#if hasAvatar}
+                  <img
+                    src={avatarUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    onerror={() => (brokenAvatars[avatarUrl] = true)}
+                    class="pointer-events-none absolute top-1/2 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-app-bg object-cover"
+                    style="left: {cx}px; border: 2px solid {color}; box-shadow: 0 0 0 1.5px {isHead
+                      ? 'var(--color-app-text)'
+                      : 'var(--color-app-bg)'};"
+                  />
                 {/if}
               </div>
 
-              <div class="min-w-0 flex-1 border-l-2 px-3 {isWip ? 'border-dashed' : ''} {dimmed ? 'opacity-35' : ''}" style="border-color: {color}99">
+              <!-- Inline Ref Badges + Commit Subject -->
+              <div class="flex min-w-0 flex-1 items-center gap-2 px-3 {dimmed ? 'opacity-35' : ''}">
                 {#if isWip}
-                  <div class="truncate text-app-muted italic">
+                  <span class="inline-flex shrink-0 items-center gap-1 rounded border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
+                    <IconPencil class="size-3" />WIP
+                  </span>
+                  <span class="truncate text-app-muted italic">
                     {work?.total} uncommitted {work?.total === 1 ? "change" : "changes"}
-                  </div>
-                  <div class="truncate text-xs text-app-muted">{workSummary}</div>
+                  </span>
+                  {#if workSummary}
+                    <span class="truncate text-xs text-app-muted">— {workSummary}</span>
+                  {/if}
                 {:else}
+                  {#if badgeInfo.shown.length > 0}
+                    <div class="flex shrink-0 items-center gap-1.5" title={badgeInfo.allTooltip}>
+                      {#each badgeInfo.shown as b (b.key)}
+                        {#if b.kind === "head-branch"}
+                          <span
+                            class="inline-flex max-w-44 items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-white"
+                            style="background: {color}dd"
+                            title={b.tooltip}
+                          >
+                            <IconCheck class="size-3 shrink-0" />
+                            <span class="truncate">{b.label}</span>
+                            {#if b.syncedRemote}
+                              <IconCloud class="size-3 shrink-0 opacity-85" />
+                            {/if}
+                          </span>
+                        {:else if b.kind === "branch"}
+                          <span
+                            class="inline-flex max-w-40 items-center gap-1 rounded border bg-app-panel px-2 py-0.5 text-xs font-medium text-app-text"
+                            style="border-color: {color}99"
+                            title={b.tooltip}
+                          >
+                            <IconBranch class="size-3 shrink-0" style="color: {color}" />
+                            <span class="truncate">{b.label}</span>
+                            {#if b.syncedRemote}
+                              <IconCloud class="size-3 shrink-0 text-app-muted" />
+                            {/if}
+                          </span>
+                        {:else if b.kind === "tag"}
+                          <span
+                            class="inline-flex max-w-36 items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium"
+                            style="border-color: #d2992288; color: #d29922"
+                            title={b.tooltip}
+                          >
+                            <IconTag class="size-3 shrink-0" />
+                            <span class="truncate">{b.label}</span>
+                          </span>
+                        {:else}
+                          <span
+                            class="inline-flex max-w-36 items-center gap-1 rounded border bg-app-panel/60 px-2 py-0.5 text-xs text-app-muted"
+                            style="border-color: {color}66"
+                            title={b.tooltip}
+                          >
+                            <IconCloud class="size-3 shrink-0" style="color: {color}" />
+                            <span class="truncate">{b.label}</span>
+                          </span>
+                        {/if}
+                      {/each}
+                      {#if badgeInfo.extraCount > 0}
+                        <span class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 text-[11px] text-app-muted">
+                          +{badgeInfo.extraCount}
+                        </span>
+                      {/if}
+                    </div>
+                  {/if}
+
+                  {#if isMerge}
+                    <IconMerge class="size-3.5 shrink-0 text-app-muted/75" />
+                  {/if}
+
                   {@const hl = isMatch && !dimmed ? highlight(c.subject, activeQuery) : null}
-                  <div class="truncate text-app-text">
+                  <span class="min-w-0 truncate {isHead ? 'font-medium text-app-text' : isMerge ? 'text-app-muted' : 'text-app-text'}">
                     {#if hl}{hl[0]}<mark class="rounded-sm bg-amber-400/30 text-app-text">{hl[1]}</mark>{hl[2]}{:else}{c.subject}{/if}
-                  </div>
-                  <div class="truncate text-xs text-app-muted">{c.author}</div>
+                  </span>
                 {/if}
               </div>
-              <div class="w-32 shrink-0 @max-xl:hidden px-3 text-xs text-app-muted {dimmed ? 'opacity-35' : ''}">
+
+              <!-- Author -->
+              <div class="flex w-40 shrink-0 items-center border-l border-app-border/40 px-3 text-xs text-app-muted @max-lg:hidden {dimmed ? 'opacity-35' : ''}">
+                <span class="truncate">{isWip ? "" : c.author}</span>
+              </div>
+
+              <!-- Short SHA -->
+              <div class="flex w-24 shrink-0 items-center border-l border-app-border/40 px-3 font-mono text-xs text-app-muted @max-md:hidden {dimmed ? 'opacity-35' : ''}">
+                {isWip ? "" : c.hash.slice(0, 7)}
+              </div>
+
+              <!-- Date -->
+              <div class="flex w-28 shrink-0 items-center justify-end border-l border-app-border/40 px-3 text-xs text-app-muted @max-xl:hidden {dimmed ? 'opacity-35' : ''}">
                 {isWip ? "now" : relativeTime(c.time)}
               </div>
             </button>
