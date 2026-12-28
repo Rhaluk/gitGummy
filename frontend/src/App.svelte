@@ -266,12 +266,17 @@
     }
   }
 
+  // Bumped on every account change so a slow response for the previous account is dropped.
+  let notifEpoch = 0;
+
   async function refreshGitHubNotifications(announceNew = false) {
     if (!githubStatus?.signedIn || loadingNotifications) return;
+    const epoch = notifEpoch;
     loadingNotifications = true;
     lastNotifFetchMs = Date.now();
     try {
       const list = (await GitHubService.ListNotifications(30)) ?? [];
+      if (epoch !== notifEpoch) return;
       notificationsError = "";
       githubNotifications = list;
       const freshUnread: GitHubNotification[] = [];
@@ -297,9 +302,9 @@
         });
       }
     } catch (err) {
-      notificationsError = err instanceof Error ? err.message : String(err);
+      if (epoch === notifEpoch) notificationsError = err instanceof Error ? err.message : String(err);
     } finally {
-      loadingNotifications = false;
+      if (epoch === notifEpoch) loadingNotifications = false;
     }
   }
 
@@ -1030,6 +1035,8 @@
     if (!accountChanged) return;
 
     resetAvatars();
+    notifEpoch++;
+    loadingNotifications = false;
     githubNotifications = [];
     notificationsError = "";
     seededGitHubNotifs = false;

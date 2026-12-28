@@ -150,7 +150,10 @@
     };
   });
 
+  let releasesSeq = 0;
+
   async function loadRepoReleases(path: string, auth: boolean) {
+    const seq = ++releasesSeq;
     loadError = "";
     formError = "";
     confirmDeleteKey = "";
@@ -164,15 +167,19 @@
     } catch {
       repoSlug = "";
     }
+    if (seq !== releasesSeq) return;
     if (!auth || !repoSlug) {
       releases = [];
       return;
     }
 
+    // A different account may see different releases (or none): never show the previous account's list.
+    releases = [];
+    selectedId = 0;
     loading = true;
     try {
       const list = (await GitHubService.ListReleases(path)) ?? [];
-      if (path !== repoPath) return;
+      if (path !== repoPath || seq !== releasesSeq) return;
       releases = list;
       if (list.length > 0) {
         if (!list.some((r) => r.id === selectedId)) {
@@ -186,11 +193,12 @@
         mode = "create";
       }
     } catch (err) {
-      if (path === repoPath) {
+      if (path === repoPath && seq === releasesSeq) {
+        releases = [];
         loadError = err instanceof Error ? err.message : String(err);
       }
     } finally {
-      if (path === repoPath) loading = false;
+      if (path === repoPath && seq === releasesSeq) loading = false;
     }
   }
 
