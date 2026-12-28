@@ -13,7 +13,17 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const eventGitHubAuth = "github:auth"
+const (
+	eventGitHubAuth            = "github:auth"
+	eventReleaseUploadProgress = "release:upload-progress"
+	eventReleaseFilesDropped   = "release:files-dropped"
+)
+
+// ReleaseFilesDroppedEvent is emitted when OS files are dragged and dropped onto a release dropzone.
+type ReleaseFilesDroppedEvent struct {
+	Target string                 `json:"target"`
+	Files  []github.LocalFileInfo `json:"files"`
+}
 
 // GitHubAuthEvent is emitted when background OAuth Device Flow polling finishes.
 type GitHubAuthEvent struct {
@@ -245,4 +255,163 @@ func (g *GitHubService) MarkAllNotificationsRead() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return g.store.MarkAllNotificationsRead(ctx)
+}
+
+func resolveRepoGitHubOwnerRepo(repoPath string) (string, string, error) {
+	if strings.TrimSpace(repoPath) == "" {
+		return "", "", errors.New("open a Git repository first")
+	}
+	remotes, err := git.GetRemotes(repoPath)
+	if err != nil || len(remotes) == 0 {
+		return "", "", errors.New("this repository has no remotes configured")
+	}
+	// Prefer origin first, then any other GitHub remote.
+	for _, r := range remotes {
+		if r.Name == "origin" {
+			if owner, repo, ok := github.ParseGitHubRepo(r.URL); ok {
+				return owner, repo, nil
+			}
+		}
+	}
+	for _, r := range remotes {
+		if owner, repo, ok := github.ParseGitHubRepo(r.URL); ok {
+			return owner, repo, nil
+		}
+	}
+	return "", "", errors.New("no GitHub remote (github.com/owner/repo) found in this repository")
+}
+
+// GetRepoGitHubSlug returns "owner/repo" for repoPath's GitHub remote, or "" if none is configured.
+func (g *GitHubService) GetRepoGitHubSlug(repoPath string) string {
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return ""
+	}
+	return owner + "/" + repo
+}
+
+// SelectReleaseFiles opens a native multi-file dialog to choose build artifacts (.dmg, .exe, .zip, etc.).
+func (g *GitHubService) SelectReleaseFiles() ([]github.LocalFileInfo, error) {
+	app := application.Get()
+	if app == nil {
+		return []github.LocalFileInfo{}, nil
+	}
+	paths, err := app.Dialog.OpenFile().
+		SetTitle("Select Release Build Files (.dmg, .exe, .zip, .AppImage, ...)").
+		CanChooseFiles(true).
+		CanChooseDirectories(false).
+		PromptForMultipleSelection()
+	if err != nil {
+		return nil, err
+	}
+	return github.InspectLocalFiles(paths), nil
+}
+
+// InspectReleaseFiles returns verified file names and sizes for local file paths.
+func (g *GitHubService) InspectReleaseFiles(paths []string) []github.LocalFileInfo {
+	return github.InspectLocalFiles(paths)
+}
+
+// ListReleases lists GitHub Releases and their downloadable build assets for repoPath.
+func (g *GitHubService) ListReleases(repoPath string) ([]github.ReleaseItem, error) {
+	if g.store == nil {
+		return nil, errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return g.store.ListReleases(ctx, owner, repo, 30)
+}
+
+// GenerateReleaseNotes asks GitHub to auto-generate release title and changelog notes for tagName.
+func (g *GitHubService) GenerateReleaseNotes(repoPath, tagName, target string) (github.ReleaseNotesPreview, error) {
+	if g.store == nil {
+		return github.ReleaseNotesPreview{}, errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return github.ReleaseNotesPreview{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return g.store.GenerateReleaseNotes(ctx, owner, repo, tagName, target)
+}
+
+// CreateRelease creates a GitHub Release and streams all queued local build files (.dmg, .exe, etc.) with progress events.
+func (g *GitHubService) CreateRelease(repoPath string, input github.CreateReleaseInput) (github.ReleaseItem, error) {
+	if g.store == nil {
+		return github.ReleaseItem{}, errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return github.ReleaseItem{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	return g.store.CreateRelease(ctx, owner, repo, input, emitReleaseProgress)
+}
+
+// UploadReleaseAssets streams additional local build files (.dmg, .exe, etc.) onto an existing GitHub Release.
+func (g *GitHubService) UploadReleaseAssets(repoPath string, releaseID int64, assetPaths []string) (github.ReleaseItem, error) {
+	if g.store == nil {
+		return github.ReleaseItem{}, errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return github.ReleaseItem{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	return g.store.UploadReleaseAssets(ctx, owner, repo, releaseID, assetPaths, emitReleaseProgress)
+}
+
+// PublishDraftRelease publishes a draft GitHub Release.
+func (g *GitHubService) PublishDraftRelease(repoPath string, releaseID int64) (github.ReleaseItem, error) {
+	if g.store == nil {
+		return github.ReleaseItem{}, errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return github.ReleaseItem{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return g.store.PublishDraftRelease(ctx, owner, repo, releaseID)
+}
+
+// DeleteReleaseAsset deletes a single build asset from a GitHub Release.
+func (g *GitHubService) DeleteReleaseAsset(repoPath string, assetID int64) error {
+	if g.store == nil {
+		return errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return g.store.DeleteReleaseAsset(ctx, owner, repo, assetID)
+}
+
+// DeleteRelease deletes a GitHub Release.
+func (g *GitHubService) DeleteRelease(repoPath string, releaseID int64) error {
+	if g.store == nil {
+		return errors.New("GitHub store not initialized")
+	}
+	owner, repo, err := resolveRepoGitHubOwnerRepo(repoPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return g.store.DeleteRelease(ctx, owner, repo, releaseID)
+}
+
+func emitReleaseProgress(p github.ReleaseUploadProgress) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(eventReleaseUploadProgress, p)
+	}
 }

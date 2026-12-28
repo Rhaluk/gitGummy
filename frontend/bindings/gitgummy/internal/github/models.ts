@@ -25,6 +25,20 @@ export interface CommitAuthorQuery {
 }
 
 /**
+ * CreateReleaseInput holds the parameters for creating a GitHub Release and uploading build files.
+ */
+export interface CreateReleaseInput {
+    "tagName": string;
+    "target": string;
+    "name": string;
+    "body": string;
+    "draft": boolean;
+    "prerelease": boolean;
+    "generateNotes": boolean;
+    "assetPaths": string[] | null;
+}
+
+/**
  * DeviceCodeChallenge holds the one-time code and verification URL shown to the user.
  */
 export interface DeviceCodeChallenge {
@@ -32,6 +46,15 @@ export interface DeviceCodeChallenge {
     "verificationUri": string;
     "expiresIn": number;
     "interval": number;
+}
+
+/**
+ * LocalFileInfo describes a local build file queued for upload.
+ */
+export interface LocalFileInfo {
+    "path": string;
+    "name": string;
+    "size": number;
 }
 
 /**
@@ -58,4 +81,44 @@ export interface NotificationItem {
      * unix seconds
      */
     "updatedAt": number;
+}
+
+/**
+ * ReleaseAsset describes one uploaded binary artifact (.dmg, .exe, .zip, etc.) on a GitHub Release.
+ */
+export interface ReleaseAsset {
+    "id": number;
+    "name": string;
+    "size": number;
+    "downloadCount": number;
+    "contentType": string;
+    "downloadUrl": string;
+    "createdAt": number;
+}
+
+/**
+ * ReleaseItem describes a GitHub Release and its attached build assets.
+ */
+export interface ReleaseItem {
+    "id": number;
+    "tagName": string;
+    "target": string;
+    "name": string;
+    "body": string;
+    "draft": boolean;
+    "prerelease": boolean;
+    "htmlUrl": string;
+    "uploadUrl": string;
+    "authorLogin": string;
+    "createdAt": number;
+    "publishedAt": number;
+    "assets": ReleaseAsset[] | null;
+}
+
+/**
+ * ReleaseNotesPreview holds auto-generated release title and markdown notes from GitHub.
+ */
+export interface ReleaseNotesPreview {
+    "name": string;
+    "body": string;
 }

@@ -9,6 +9,7 @@ import (
 	"gitgummy/internal/session"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -38,10 +39,11 @@ func main() {
 
 	gitService.SetRecentMenu(setupMacMenu(app, recentStore))
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "GitGummy",
-		Width:  1200,
-		Height: 760,
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:          "GitGummy",
+		Width:          1200,
+		Height:         760,
+		EnableFileDrop: true,
 		// No InvisibleTitleBarHeight: that native drag strip takes every click
 		// in it and ignores the page, so tabs could not be dragged. The title
 		// bar is marked draggable in CSS instead (--wails-draggable on .drag),
@@ -52,6 +54,24 @@ func main() {
 		},
 		BackgroundColour: application.NewRGB(15, 17, 23),
 		URL:              "/",
+	})
+
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
+		paths := ev.Context().DroppedFiles()
+		files := github.InspectLocalFiles(paths)
+		if len(files) == 0 {
+			return
+		}
+		target := "create"
+		if details := ev.Context().DropTargetDetails(); details != nil && details.Attributes != nil {
+			if t := details.Attributes["data-release-drop"]; t != "" {
+				target = t
+			}
+		}
+		app.Event.Emit(eventReleaseFilesDropped, ReleaseFilesDroppedEvent{
+			Target: target,
+			Files:  files,
+		})
 	})
 
 	if err := app.Run(); err != nil {

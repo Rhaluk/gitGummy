@@ -4,6 +4,11 @@
 export type {
     AccountStatus,
     CommitAuthorQuery,
+    CreateReleaseInput,
     DeviceCodeChallenge,
-    NotificationItem
+    LocalFileInfo,
+    NotificationItem,
+    ReleaseAsset,
+    ReleaseItem,
+    ReleaseNotesPreview
 } from "./models.js";

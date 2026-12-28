@@ -42,3 +42,9 @@ body,
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Highlighted automatically by Wails v3 when OS files are dragged over a [data-file-drop-target] zone. */
+.file-drop-target-active {
+  border-color: var(--color-app-accent) !important;
+  background-color: color-mix(in srgb, var(--color-app-accent) 14%, var(--color-app-panel)) !important;
+}

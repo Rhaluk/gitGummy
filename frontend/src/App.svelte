@@ -33,10 +33,12 @@
   import CommitPanel from "./lib/layout/CommitPanel.svelte";
   import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
   import RepoFileEditor from "./lib/layout/RepoFileEditor.svelte";
+  import ReleasesView from "./lib/layout/ReleasesView.svelte";
   import StashPanel from "./lib/layout/StashPanel.svelte";
   import IconX from "~icons/lucide/x";
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
+  import IconPackage from "~icons/lucide/package";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
   import GitHubAuthModal from "./lib/layout/GitHubAuthModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
@@ -97,14 +99,29 @@
   let remoteInfos = $state.raw<Remote[]>([]);
   let configFiles = $state.raw<RepoConfigFile[]>([]);
   const selectedStashEntry = $derived(stashes.find((s) => s.hash === selectedStash));
-  // File diffs and repo config editors (.gitignore, .gitattributes) open as tabs next to History.
+  // File diffs, repo config editors (.gitignore, .gitattributes), and Releases open as tabs next to History.
   type DiffTab = { key: string; title: string; source: DiffSource };
   let diffTabs = $state<DiffTab[]>([]);
   let configTabs = $state<string[]>([]);
   let configDirty = $state<Record<string, boolean>>({});
-  let activeView = $state("history"); // "history", a DiffTab key, or "config:<fileName>"
+  let releasesOpen = $state(false);
+  let activeView = $state("history"); // "history", "releases", a DiffTab key, or "config:<fileName>"
   const activeDiff = $derived(diffTabs.find((t) => t.key === activeView));
   const activeConfigFile = $derived(activeView.startsWith("config:") ? activeView.slice("config:".length) : "");
+
+  function openReleases() {
+    if (!repoPath) return;
+    releasesOpen = true;
+    activeView = "releases";
+  }
+
+  function closeReleases() {
+    releasesOpen = false;
+    if (activeView === "releases") {
+      const fallbackCfg = configTabs[configTabs.length - 1];
+      activeView = fallbackCfg ? `config:${fallbackCfg}` : (diffTabs[diffTabs.length - 1]?.key ?? "history");
+    }
+  }
 
   function openConfigFile(fileName: string) {
     if (!repoPath) return;
@@ -120,7 +137,9 @@
     delete configDirty[fileName];
     if (activeView === `config:${fileName}`) {
       const nextCfg = configTabs[Math.min(idx, configTabs.length - 1)];
-      activeView = nextCfg ? `config:${nextCfg}` : (diffTabs[diffTabs.length - 1]?.key ?? "history");
+      activeView = nextCfg
+        ? `config:${nextCfg}`
+        : (diffTabs[diffTabs.length - 1]?.key ?? (releasesOpen ? "releases" : "history"));
     }
   }
 
@@ -148,7 +167,9 @@
     diffTabs = diffTabs.filter((t) => t.key !== key);
     if (activeView === key) {
       const fallbackCfg = configTabs[configTabs.length - 1];
-      activeView = diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ?? (fallbackCfg ? `config:${fallbackCfg}` : "history");
+      activeView =
+        diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ??
+        (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : "history");
     }
   }
 
@@ -466,7 +487,13 @@
         // Stash diff tabs of stashes that are gone show nothing useful.
         const alive = new Set(stashes.map((s) => s.hash));
         diffTabs = diffTabs.filter((t) => t.source.kind !== "stash" || alive.has(t.source.hash));
-        if (!activeView.startsWith("config:") && !diffTabs.some((t) => t.key === activeView)) activeView = "history";
+        if (
+          activeView !== "releases" &&
+          !activeView.startsWith("config:") &&
+          !diffTabs.some((t) => t.key === activeView)
+        ) {
+          activeView = "history";
+        }
       })
       .catch(() => {});
     const [refs, firstText] = await Promise.all([
@@ -561,6 +588,7 @@
     diffTabs = [];
     configTabs = [];
     configDirty = {};
+    releasesOpen = false;
     activeView = "history";
     commits = [];
     work = null;
@@ -647,6 +675,7 @@
     diffTabs = [];
     configTabs = [];
     configDirty = {};
+    releasesOpen = false;
     activeView = "history";
     loading = true;
     syncNote = "";
@@ -677,7 +706,10 @@
   async function afterReword(newHash: string) {
     await loadGraph(repoPath);
     diffTabs = diffTabs.filter((t) => t.source.kind !== "commit");
-    activeView = activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView) ? activeView : "history";
+    activeView =
+      activeView === "releases" || activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView)
+        ? activeView
+        : "history";
     selectedHash = newHash;
     await refreshWork();
     recordActivity("success", `Updated commit message (${newHash.slice(0, 7)})`);
@@ -688,7 +720,10 @@
     await refreshWork();
     // Uncommitted diffs are obsolete once committed.
     diffTabs = diffTabs.filter((t) => t.source.kind !== "wip");
-    activeView = activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView) ? activeView : "history";
+    activeView =
+      activeView === "releases" || activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView)
+        ? activeView
+        : "history";
     // Show the commit that was just made.
     changesOpen = false;
     selectedHash = refsInfo?.head ?? "";
@@ -1058,6 +1093,7 @@
     onSwitchBranch={switchBranch}
     onOpenBranchTab={openBranchTab}
     onOpenConfigFile={openConfigFile}
+    onReleases={openReleases}
     terminalShortcut={formatShortcut(settings.shortcuts.toggleTerminal, isMac)}
     searchShortcut={formatShortcut(settings.shortcuts.search, isMac)}
   />
@@ -1076,6 +1112,7 @@
       busy={syncing}
       onSelectStash={selectStash}
       onOpenConfigFile={openConfigFile}
+      onOpenReleases={openReleases}
       onJump={jumpTo}
       onSwitch={switchBranch}
       onOpenTab={openBranchTab}
@@ -1088,7 +1125,7 @@
       onDeleteTag={deleteTag}
     />
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {#if diffTabs.length > 0 || configTabs.length > 0}
+      {#if releasesOpen || diffTabs.length > 0 || configTabs.length > 0}
         <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
           <button
             class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
@@ -1098,6 +1135,21 @@
           >
             <IconHistory class="size-3.5" />History
           </button>
+          {#if releasesOpen}
+            <div
+              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'releases'
+                ? 'bg-app-panel text-app-text'
+                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+            >
+              <button class="flex items-center gap-1.5" onclick={() => (activeView = "releases")}>
+                <IconPackage class="size-3.5 shrink-0 text-app-accent" />
+                <span>Releases</span>
+              </button>
+              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
+                <IconX class="size-3" />
+              </button>
+            </div>
+          {/if}
           {#each configTabs as fileName (fileName)}
             {@const key = `config:${fileName}`}
             <div
@@ -1133,6 +1185,26 @@
           {/each}
         </div>
       {/if}
+      {#if repoPath && releasesOpen}
+        <div class="min-h-0 min-w-0 flex-1 {activeView === 'releases' ? 'flex' : 'hidden'}">
+          <ReleasesView
+            {repoPath}
+            {branch}
+            refs={refsInfo?.refs ?? []}
+            signedIn={!!githubStatus?.signedIn}
+            onOpenGitHubAuth={() => (githubModalOpen = true)}
+            onReleaseActivity={(level, title, detail) => recordActivity(level, title, { detail })}
+            onTagsMayHaveChanged={() => {
+              const r = pushRemote || remotes[0];
+              if (r && repoPath) {
+                GitService.FetchRemote(repoPath, r)
+                  .then(() => loadGraph(repoPath))
+                  .catch(() => {});
+              }
+            }}
+          />
+        </div>
+      {/if}
       {#if repoPath}
         {#each configTabs as fileName (`${repoPath}:${fileName}`)}
           <div class="min-h-0 min-w-0 flex-1 {activeConfigFile === fileName ? 'flex' : 'hidden'}">
@@ -1157,7 +1229,7 @@
           <DiffTabView {repoPath} source={activeDiff.source} {work} />
         {/key}
       {/if}
-      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile ? 'hidden' : 'flex'}">
+      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' ? 'hidden' : 'flex'}">
     {#key repoPath}
     <CommitList
       bind:this={commitList}

@@ -29,10 +29,45 @@ export function CopyCode(code: string): $CancellablePromise<boolean> {
 }
 
 /**
+ * CreateRelease creates a GitHub Release and streams all queued local build files (.dmg, .exe, etc.) with progress events.
+ */
+export function CreateRelease(repoPath: string, input: github$0.CreateReleaseInput): $CancellablePromise<github$0.ReleaseItem> {
+    return $Call.ByID(3066005103, repoPath, input);
+}
+
+/**
+ * DeleteRelease deletes a GitHub Release.
+ */
+export function DeleteRelease(repoPath: string, releaseID: number): $CancellablePromise<void> {
+    return $Call.ByID(2009456646, repoPath, releaseID);
+}
+
+/**
+ * DeleteReleaseAsset deletes a single build asset from a GitHub Release.
+ */
+export function DeleteReleaseAsset(repoPath: string, assetID: number): $CancellablePromise<void> {
+    return $Call.ByID(768045170, repoPath, assetID);
+}
+
+/**
  * DismissPrompt marks the first-launch GitHub authorize prompt as seen.
  */
 export function DismissPrompt(): $CancellablePromise<github$0.AccountStatus> {
     return $Call.ByID(741775772);
+}
+
+/**
+ * GenerateReleaseNotes asks GitHub to auto-generate release title and changelog notes for tagName.
+ */
+export function GenerateReleaseNotes(repoPath: string, tagName: string, target: string): $CancellablePromise<github$0.ReleaseNotesPreview> {
+    return $Call.ByID(3770698075, repoPath, tagName, target);
+}
+
+/**
+ * GetRepoGitHubSlug returns "owner/repo" for repoPath's GitHub remote, or "" if none is configured.
+ */
+export function GetRepoGitHubSlug(repoPath: string): $CancellablePromise<string> {
+    return $Call.ByID(289344202, repoPath);
 }
 
 /**
@@ -43,10 +78,24 @@ export function GetStatus(): $CancellablePromise<github$0.AccountStatus> {
 }
 
 /**
+ * InspectReleaseFiles returns verified file names and sizes for local file paths.
+ */
+export function InspectReleaseFiles(paths: string[] | null): $CancellablePromise<github$0.LocalFileInfo[] | null> {
+    return $Call.ByID(2810236342, paths);
+}
+
+/**
  * ListNotifications fetches recent GitHub notifications for the signed-in user.
  */
 export function ListNotifications(limit: number): $CancellablePromise<github$0.NotificationItem[] | null> {
     return $Call.ByID(2474843874, limit);
+}
+
+/**
+ * ListReleases lists GitHub Releases and their downloadable build assets for repoPath.
+ */
+export function ListReleases(repoPath: string): $CancellablePromise<github$0.ReleaseItem[] | null> {
+    return $Call.ByID(1768917580, repoPath);
 }
 
 /**
@@ -71,6 +120,13 @@ export function OpenGitHubURL(targetURL: string): $CancellablePromise<void> {
 }
 
 /**
+ * PublishDraftRelease publishes a draft GitHub Release.
+ */
+export function PublishDraftRelease(repoPath: string, releaseID: number): $CancellablePromise<github$0.ReleaseItem> {
+    return $Call.ByID(551323101, repoPath, releaseID);
+}
+
+/**
  * ResolveCommitAvatars resolves GitHub profile avatar URLs for commit authors in repoPath
  * when the user is signed in to GitHub.
  */
@@ -83,6 +139,13 @@ export function ResolveCommitAvatars(repoPath: string, queries: github$0.CommitA
  */
 export function SaveClientID(clientID: string): $CancellablePromise<github$0.AccountStatus> {
     return $Call.ByID(2989105965, clientID);
+}
+
+/**
+ * SelectReleaseFiles opens a native multi-file dialog to choose build artifacts (.dmg, .exe, .zip, etc.).
+ */
+export function SelectReleaseFiles(): $CancellablePromise<github$0.LocalFileInfo[] | null> {
+    return $Call.ByID(949926914);
 }
 
 /**
@@ -113,4 +176,11 @@ export function StartDeviceAuth(clientID: string): $CancellablePromise<github$0.
  */
 export function StartWebAuth(clientID: string): $CancellablePromise<string> {
     return $Call.ByID(1986917946, clientID);
+}
+
+/**
+ * UploadReleaseAssets streams additional local build files (.dmg, .exe, etc.) onto an existing GitHub Release.
+ */
+export function UploadReleaseAssets(repoPath: string, releaseID: number, assetPaths: string[] | null): $CancellablePromise<github$0.ReleaseItem> {
+    return $Call.ByID(2734695589, repoPath, releaseID, assetPaths);
 }

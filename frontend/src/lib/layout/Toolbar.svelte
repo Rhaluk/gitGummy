@@ -16,6 +16,7 @@
   import IconStash from "~icons/lucide/archive";
   import IconPop from "~icons/lucide/archive-restore";
   import IconTerminal from "~icons/lucide/square-terminal";
+  import IconPackage from "~icons/lucide/package";
   import IconSearch from "~icons/lucide/search";
 
   let {
@@ -44,6 +45,7 @@
     onSwitchBranch,
     onOpenBranchTab,
     onOpenConfigFile,
+    onReleases = () => {},
     terminalShortcut = "",
     searchShortcut = "",
   }: {
@@ -73,6 +75,7 @@
     onSwitchBranch: (name: string, remote: boolean) => void;
     onOpenBranchTab: (name: string, remote: boolean) => void;
     onOpenConfigFile: (name: string) => void;
+    onReleases?: () => void;
     terminalShortcut?: string;
     searchShortcut?: string;
   } = $props();
@@ -335,6 +338,13 @@
         </div>
       {/if}
     </div>
+    {@render actionButton({
+      label: "Releases",
+      icon: IconPackage,
+      disabled: !repoName,
+      title: "Create GitHub releases & upload .dmg / .exe builds",
+      onclick: onReleases,
+    })}
     {@render actionButton({
       label: "Terminal",
       icon: IconTerminal,
