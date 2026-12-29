@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
   import { GitService } from "../../../bindings/gitgummy";
   import type { ConflictFile, ConflictFileDetail, ConflictState } from "../../../bindings/gitgummy/internal/git/models";
   import { folderName, relativeTime } from "../format";
@@ -19,20 +20,26 @@
   let {
     repoPath,
     initialPath = "",
+    focusSeq = 0,
     pushRemote = "",
     onClose,
     onRefresh,
+    onWorkChanged,
     onActivity,
   }: {
     repoPath: string;
-    /** File to pre-select once the conflict state loads. */
+    /** File to pre-select once the conflict state loads or when requested from ChangesPanel. */
     initialPath?: string;
+    /** Incremented each time the caller explicitly asks to focus initialPath. */
+    focusSeq?: number;
     /** Remote for "Complete Merge & Push"; empty string hides that button. */
     pushRemote?: string;
     /** Close the conflicts view (called after a successful Complete Merge or Abort Merge). */
     onClose: () => void;
     /** Reload the repository graph + working status; call after complete/abort. */
     onRefresh: () => Promise<void>;
+    /** Reload working tree status counts after resolving an individual file. */
+    onWorkChanged?: () => void | Promise<void>;
     /** Report an activity entry: (level, title, detail?) where level is "success" | "error" | "info". */
     onActivity?: (level: "success" | "error" | "info", title: string, detail?: string) => void;
   } = $props();
@@ -55,7 +62,7 @@
   let loadingState = $state(true);
   let actionError = $state("");
   let selectedPath = $state<string | null>(null);
-  const resolved = $state(new Map<string, ResolvedEntry>());
+  const resolved = new SvelteMap<string, ResolvedEntry>();
 
   let detail = $state<ConflictFileDetail | null>(null);
   let detailLoading = $state(false);
@@ -136,8 +143,13 @@
         let theirsLabel = "";
         let endLine = lines.length - 1;
         i++;
+        let inBase = false;
         while (i < lines.length && !lines[i].startsWith("=======")) {
-          oursLines.push(lines[i]);
+          if (lines[i].startsWith("|||||||")) {
+            inBase = true;
+          } else if (!inBase) {
+            oursLines.push(lines[i]);
+          }
           i++;
         }
         if (i < lines.length) {
@@ -164,6 +176,19 @@
     return blocks;
   }
 
+  function hasConflictMarkerLines(text: string): boolean {
+    return text
+      .split("\n")
+      .some(
+        (l) =>
+          l.startsWith("<<<<<<<") ||
+          l.startsWith("|||||||") ||
+          l === "=======" ||
+          l.startsWith("======= ") ||
+          l.startsWith(">>>>>>>"),
+      );
+  }
+
   // ---------- derived ----------
   const unresolvedFiles = $derived((conflictState?.files ?? []).filter((f) => !resolved.has(f.path)));
   const resolvedEntries = $derived(Array.from(resolved, ([path, entry]) => ({ path, ...entry })));
@@ -175,7 +200,13 @@
   const dirty = $derived(
     !!detail && !detail.file.isBinary && !detail.tooLargeText && editorContent !== detail.worktreeContent,
   );
-  const markerCount = $derived(editorContent.split("\n").filter((l) => l.startsWith("<<<<<<<")).length);
+  const markerCount = $derived(
+    editorContent
+      .split("\n")
+      .filter((l) => l.startsWith("<<<<<<<"))
+      .length,
+  );
+  const hasAnyMarkers = $derived(hasConflictMarkerLines(editorContent));
   const operation = $derived(conflictState?.operation ?? "");
   const canComplete = $derived(
     !loadingState &&
@@ -239,10 +270,13 @@
 
   /** Re-fetch the conflict state after a resolution so counts stay accurate, then select the next file. */
   async function afterResolve(resolvedPath: string) {
+    void resolvedPath;
+    void onWorkChanged?.();
     const token = ++repoToken;
     try {
       const s = await GitService.GetConflictState(repoPath);
       if (token !== repoToken) return;
+      for (const f of s.files ?? []) resolved.delete(f.path);
       conflictState = s;
       if (!mergeMsgDirty) mergeMessage = s.defaultMessage;
       const next = (s.files ?? []).find((f) => !resolved.has(f.path));
@@ -268,8 +302,8 @@
   }
 
   function requestSave() {
-    if (!detail || !selectedPath || saving || !dirty) return;
-    if (editorContent.includes("<<<<<<<")) {
+    if (!detail || !selectedPath || saving) return;
+    if (hasAnyMarkers) {
       confirmSave = true;
       return;
     }
@@ -344,6 +378,23 @@
       onClose();
     } catch (err) {
       actionError = errMessage(err);
+      // Multi-commit rebase --continue may advance onto a new commit with fresh conflicts.
+      const token = ++repoToken;
+      try {
+        const s = await GitService.GetConflictState(repoPath);
+        if (token === repoToken) {
+          const nextFiles = s.files ?? [];
+          for (const f of nextFiles) resolved.delete(f.path);
+          conflictState = s;
+          if (!mergeMsgDirty && s.defaultMessage) mergeMessage = s.defaultMessage;
+          if (nextFiles.length > 0) {
+            selectFile(nextFiles[0].path);
+          }
+        }
+      } catch {
+        // Ignore secondary fetch failure.
+      }
+      await onRefresh().catch(() => {});
     } finally {
       completing = false;
     }
@@ -422,6 +473,16 @@
       }
     })();
     return () => clearTimeout(abortTimer);
+  });
+
+  // React when ChangesPanel focuses a specific conflicted file while this view is already mounted.
+  $effect(() => {
+    const targetPath = initialPath;
+    void focusSeq;
+    if (!targetPath || loadingState || !conflictState) return;
+    if ((conflictState.files ?? []).some((f) => f.path === targetPath) || resolved.has(targetPath)) {
+      if (selectedPath !== targetPath) selectFile(targetPath);
+    }
   });
 </script>
 
@@ -684,6 +745,22 @@
                 {/if}
               </div>
             </div>
+          {:else if !f.oursExists && !f.theirsExists}
+            <!-- Both sides deleted this text file -->
+            <div class="flex flex-1 items-center justify-center p-6">
+              <div class="max-w-sm space-y-3 rounded border border-app-border bg-app-panel p-4 text-center">
+                <IconTrash2 class="mx-auto size-6 text-red-400" />
+                <div class="text-sm font-medium">Deleted on both branches</div>
+                <div class="text-xs text-app-muted">Stage the deletion to mark this conflict resolved.</div>
+                <button
+                  class="inline-flex items-center justify-center gap-1.5 rounded bg-app-accent px-3 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
+                  disabled={resolving !== null}
+                  onclick={() => void resolveSide(f.path, "ours")}
+                >
+                  {resolving === f.path ? "Resolving..." : "Confirm Deletion"}
+                </button>
+              </div>
+            </div>
           {:else if detail.tooLargeText}
             <!-- Oversized text: no editor, side buttons only -->
             <div class="min-h-0 flex-1 overflow-auto p-3">
@@ -708,10 +785,37 @@
                 >
                   Take Incoming
                 </button>
+                {#if !f.oursExists || !f.theirsExists}
+                  <button
+                    class="flex items-center gap-1.5 rounded border border-red-900/60 bg-red-950/40 px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-950/70 disabled:opacity-50"
+                    disabled={resolving !== null}
+                    onclick={() => void resolveSide(f.path, !f.oursExists ? "ours" : "theirs")}
+                  >
+                    <IconTrash2 class="size-3.5" />
+                    Delete File
+                  </button>
+                {/if}
               </div>
             </div>
           {:else}
             <!-- Text editor / diff -->
+            {#if !f.oursExists || !f.theirsExists}
+              <div class="flex shrink-0 items-center justify-between gap-2 border-b border-app-border bg-amber-950/25 px-3 py-1.5 text-xs text-amber-300">
+                <span>
+                  {!f.oursExists
+                    ? "Deleted on your local branch and modified on incoming — save below to keep it, or delete the file."
+                    : "Modified on your local branch and deleted on incoming — save below to keep your file, or accept deletion."}
+                </span>
+                <button
+                  class="inline-flex shrink-0 items-center gap-1 rounded border border-red-900/60 bg-red-950/40 px-2 py-0.5 text-[11px] font-medium text-red-300 hover:bg-red-950/70 disabled:opacity-50"
+                  disabled={resolving !== null}
+                  onclick={() => void resolveSide(f.path, !f.oursExists ? "ours" : "theirs")}
+                >
+                  <IconTrash2 class="size-3" />
+                  Delete File
+                </button>
+              </div>
+            {/if}
             <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-app-border px-3 py-1.5">
               <div class="flex rounded border border-app-border">
                 <button
@@ -828,17 +932,19 @@
                 onkeydown={onEditorKeydown}
               ></textarea>
               <div class="flex shrink-0 items-center gap-3 border-t border-app-border px-3 py-2">
-                <span class="text-[11px] {markerCount > 0 ? 'text-amber-400' : 'text-emerald-400'}">
+                <span class="text-[11px] {hasAnyMarkers ? 'text-amber-400' : 'text-emerald-400'}">
                   {markerCount > 0
                     ? `${markerCount} conflict marker${markerCount === 1 ? "" : "s"} left`
-                    : "No markers left"}
+                    : hasAnyMarkers
+                      ? "Leftover conflict marker line detected"
+                      : "No markers left"}
                 </span>
                 {#if dirty}
                   <span class="size-2 rounded-full bg-amber-400" title="Unsaved changes"></span>
                 {/if}
                 <button
                   class="ml-auto flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
-                  disabled={!dirty || saving}
+                  disabled={saving || resolving !== null}
                   title="Save the edited file and stage it as resolved (⌘S / Ctrl+S)"
                   onclick={requestSave}
                 >

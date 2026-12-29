@@ -390,6 +390,20 @@
             Resolve Conflicts...
           </button>
         </div>
+      {:else if work?.operation === "merge" || work?.operation === "rebase" || work?.operation === "cherry-pick"}
+        <div class="flex items-center gap-2 rounded border border-emerald-800/70 bg-emerald-950/35 px-2.5 py-1.5 text-xs text-emerald-300">
+          <IconCheck class="size-3.5 shrink-0" />
+          <span class="min-w-0 flex-1">
+            All conflicts resolved — finish or abort the {work.operation} in Conflicts.
+          </span>
+          <button
+            type="button"
+            class="shrink-0 rounded border border-emerald-700 bg-emerald-900/50 px-2 py-0.5 font-medium text-emerald-100 hover:bg-emerald-900"
+            onclick={() => onOpenConflicts("")}
+          >
+            Finish {work.operation}...
+          </button>
+        </div>
       {/if}
       <input
         class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
@@ -417,7 +431,13 @@
         <button
           type="submit"
           class="flex-1 rounded-l bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
-          disabled={!summary.trim() || committing || conflictedCount > 0}
+          disabled={
+            !summary.trim() ||
+            committing ||
+            conflictedCount > 0 ||
+            work?.operation === "rebase" ||
+            work?.operation === "cherry-pick"
+          }
           title={modes.find((m) => m.id === mode)?.hint}
         >
           {committing ? busyLabel : actionLabel}

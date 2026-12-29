@@ -507,9 +507,9 @@
                   </span>
                   {#if workSummary || work?.conflicted}
                     <span class="truncate text-xs text-app-muted">
-                      — {workSummary}{work?.conflicted ? " · " : ""}<span class="font-medium text-amber-400"
-                        >{work?.conflicted ? `${work.conflicted} conflicted` : ""}</span
-                      >
+                      — {workSummary}{workSummary && work?.conflicted ? " · " : ""}{#if work?.conflicted}<span
+                          class="font-medium text-amber-400">{work.conflicted} conflicted</span
+                        >{/if}
                     </span>
                   {/if}
                 {:else}

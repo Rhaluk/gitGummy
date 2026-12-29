@@ -114,18 +114,20 @@
   // ---- Merge conflicts screen. ----
   let conflictsOpen = $state(false);
   let conflictFocusPath = $state("");
+  let conflictFocusSeq = $state(0);
   // Set when a push was rejected because the remote is ahead: the error band
   // then offers the one-click "Pull & Resolve" bridge.
   let pushErrorAction = $state<{ label: string; run: () => void } | null>(null);
-  // True while a merge/rebase/cherry-pick is still waiting to be completed
-  // even though every conflicted file is resolved (the tab must not vanish).
-  let conflictOperationActive = $state(false);
   const conflictedCount = $derived(work?.conflicted ?? 0);
+  // True while a merge/rebase/cherry-pick is still waiting to be completed
+  // even after every conflicted file has been resolved and staged.
+  const conflictOperationActive = $derived(!!work?.operation && work.operation !== "unmerged");
   const showConflictsTab = $derived(conflictsOpen || conflictedCount > 0 || conflictOperationActive);
 
   function openConflicts(path = "") {
     if (!repoPath) return;
     conflictFocusPath = path;
+    if (path) conflictFocusSeq++;
     conflictsOpen = true;
     activeView = "conflicts";
   }
@@ -133,7 +135,6 @@
   function closeConflicts() {
     conflictsOpen = false;
     conflictFocusPath = "";
-    conflictOperationActive = false;
     if (activeView === "conflicts") {
       const fallbackCfg = configTabs[configTabs.length - 1];
       activeView =
@@ -197,19 +198,6 @@
       syncing = false;
     }
   }
-
-  // Once the last conflicted file is resolved, check whether a merge/rebase/
-  // cherry-pick is still waiting to be completed so the tab and its Complete
-  // buttons do not disappear mid-operation.
-  $effect(() => {
-    const path = repoPath;
-    if (!path || conflictedCount > 0 || !conflictsOpen) return;
-    GitService.GetConflictState(path)
-      .then((st) => {
-        if (path === repoPath) conflictOperationActive = st.operation !== "";
-      })
-      .catch(() => {});
-  });
 
   function openReleases() {
     if (!repoPath) return;
@@ -711,7 +699,6 @@
     activeView = "history";
     conflictsOpen = false;
     conflictFocusPath = "";
-    conflictOperationActive = false;
     pushErrorAction = null;
     commits = [];
     work = null;
@@ -1460,9 +1447,11 @@
             <MergeConflictsView
               {repoPath}
               initialPath={conflictFocusPath}
+              focusSeq={conflictFocusSeq}
               pushRemote={pushRemote || remotes[0] || ""}
               onClose={closeConflicts}
               onRefresh={refreshAfterConflicts}
+              onWorkChanged={refreshWork}
               onActivity={(level, title, detail) => recordActivity(level, title, { detail })}
             />
           {/key}
