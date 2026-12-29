@@ -1,11 +1,29 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { GitService } from "../bindings/gitgummy";
+  import { GitHubService, GitService } from "../bindings/gitgummy";
+  import type { AccountStatus, CommitAuthorQuery } from "../bindings/gitgummy/internal/github/models";
   import type { Ref, RefsInfo, Remote, RepoConfigFile, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
-  import { parseCommitLog, type GraphCommit } from "./lib/graph";
+  import { authorAvatarKey, parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
+  import {
+    formatNotificationReason,
+    type ActivityLevel,
+    type ActivityNotification,
+    type GitHubNotification,
+    type ToastItem,
+  } from "./lib/notifications";
+  import {
+    formatShortcut,
+    loadSettings,
+    matchesShortcut,
+    saveSettings,
+    type AppSettings,
+  } from "./lib/settings";
   import TitleBar from "./lib/layout/TitleBar.svelte";
+  import ToastStack from "./lib/layout/ToastStack.svelte";
+  import TooltipHost from "./lib/layout/TooltipHost.svelte";
+  import SettingsModal, { type SettingsTab } from "./lib/layout/SettingsModal.svelte";
   import Toolbar from "./lib/layout/Toolbar.svelte";
   import Sidebar from "./lib/layout/Sidebar.svelte";
   import CommitList from "./lib/layout/CommitList.svelte";
@@ -15,11 +33,14 @@
   import CommitPanel from "./lib/layout/CommitPanel.svelte";
   import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
   import RepoFileEditor from "./lib/layout/RepoFileEditor.svelte";
+  import ReleasesView from "./lib/layout/ReleasesView.svelte";
   import StashPanel from "./lib/layout/StashPanel.svelte";
   import IconX from "~icons/lucide/x";
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
+  import IconPackage from "~icons/lucide/package";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
+  import GitHubAuthModal from "./lib/layout/GitHubAuthModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
 
   type Tab = { id: number; path: string };
@@ -40,6 +61,25 @@
   let pullRemote = $state("");
   let pushRemote = $state("");
   let recentRepos = $state<string[]>([]);
+  let githubStatus = $state<AccountStatus | null>(null);
+  let githubModalOpen = $state(false);
+  let settings = $state<AppSettings>(loadSettings());
+  let settingsOpen = $state(false);
+  let settingsTab = $state<SettingsTab>("appearance");
+  let notificationsOpen = $state(false);
+  let githubNotifications = $state<GitHubNotification[]>([]);
+  let activityNotifications = $state<ActivityNotification[]>([]);
+  let loadingNotifications = $state(false);
+  let notificationsError = $state("");
+  let toasts = $state<ToastItem[]>([]);
+  let nextActivityId = 1;
+  let nextToastId = 1;
+  let lastNotifFetchMs = 0;
+  let seededGitHubNotifs = false;
+  const seenGitHubUnreadIds = new Set<string>();
+  let authorAvatars = $state.raw<Record<string, string>>({});
+  const inflightAvatars = new Set<string>();
+  let avatarEpoch = 0;
   let isMac = $state(true);
   let loading = $state(false);
   let syncing = $state(false);
@@ -59,14 +99,29 @@
   let remoteInfos = $state.raw<Remote[]>([]);
   let configFiles = $state.raw<RepoConfigFile[]>([]);
   const selectedStashEntry = $derived(stashes.find((s) => s.hash === selectedStash));
-  // File diffs and repo config editors (.gitignore, .gitattributes) open as tabs next to History.
+  // File diffs, repo config editors (.gitignore, .gitattributes), and Releases open as tabs next to History.
   type DiffTab = { key: string; title: string; source: DiffSource };
   let diffTabs = $state<DiffTab[]>([]);
   let configTabs = $state<string[]>([]);
   let configDirty = $state<Record<string, boolean>>({});
-  let activeView = $state("history"); // "history", a DiffTab key, or "config:<fileName>"
+  let releasesOpen = $state(false);
+  let activeView = $state("history"); // "history", "releases", a DiffTab key, or "config:<fileName>"
   const activeDiff = $derived(diffTabs.find((t) => t.key === activeView));
   const activeConfigFile = $derived(activeView.startsWith("config:") ? activeView.slice("config:".length) : "");
+
+  function openReleases() {
+    if (!repoPath) return;
+    releasesOpen = true;
+    activeView = "releases";
+  }
+
+  function closeReleases() {
+    releasesOpen = false;
+    if (activeView === "releases") {
+      const fallbackCfg = configTabs[configTabs.length - 1];
+      activeView = fallbackCfg ? `config:${fallbackCfg}` : (diffTabs[diffTabs.length - 1]?.key ?? "history");
+    }
+  }
 
   function openConfigFile(fileName: string) {
     if (!repoPath) return;
@@ -82,7 +137,9 @@
     delete configDirty[fileName];
     if (activeView === `config:${fileName}`) {
       const nextCfg = configTabs[Math.min(idx, configTabs.length - 1)];
-      activeView = nextCfg ? `config:${nextCfg}` : (diffTabs[diffTabs.length - 1]?.key ?? "history");
+      activeView = nextCfg
+        ? `config:${nextCfg}`
+        : (diffTabs[diffTabs.length - 1]?.key ?? (releasesOpen ? "releases" : "history"));
     }
   }
 
@@ -110,7 +167,9 @@
     diffTabs = diffTabs.filter((t) => t.key !== key);
     if (activeView === key) {
       const fallbackCfg = configTabs[configTabs.length - 1];
-      activeView = diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ?? (fallbackCfg ? `config:${fallbackCfg}` : "history");
+      activeView =
+        diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ??
+        (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : "history");
     }
   }
 
@@ -145,6 +204,8 @@
     if (sessionReady) void GitService.SaveSession({ tabs: paths, active });
   });
   const branch = $derived(refsInfo?.branch || (refsInfo?.head ? "detached HEAD" : ""));
+  const topUnreadGitHub = $derived(githubNotifications.find((n) => n.unread));
+  const unreadPreview = $derived(topUnreadGitHub ? `${topUnreadGitHub.repo}: ${topUnreadGitHub.title}` : "");
   const status = $derived(
     syncNote ||
       (loading
@@ -154,9 +215,157 @@
           : repoPath || "Ready"),
   );
 
+  $effect(() => {
+    saveSettings(settings);
+  });
+
+  function openSettings(tab: SettingsTab = "appearance") {
+    settingsTab = tab;
+    settingsOpen = true;
+  }
+
+  function dismissToast(id: number) {
+    toasts = toasts.filter((t) => t.id !== id);
+  }
+
+  function pushToast(
+    level: ActivityLevel,
+    title: string,
+    opts?: { detail?: string; actionLabel?: string; onAction?: () => void },
+  ) {
+    if (!settings.showToasts) return;
+    const id = nextToastId++;
+    toasts = [...toasts.slice(-2), { id, level, title, detail: opts?.detail, actionLabel: opts?.actionLabel, onAction: opts?.onAction }];
+    const ttl = level === "error" ? 6000 : 3500;
+    setTimeout(() => dismissToast(id), ttl);
+  }
+
+  function recordActivity(
+    level: ActivityLevel,
+    title: string,
+    opts?: { detail?: string; repo?: string; toast?: boolean },
+  ) {
+    const item: ActivityNotification = {
+      id: nextActivityId++,
+      level,
+      title,
+      detail: opts?.detail,
+      repo: opts?.repo ?? (repoName || undefined),
+      time: Math.floor(Date.now() / 1000),
+      unread: level === "error",
+    };
+    activityNotifications = [item, ...activityNotifications].slice(0, 60);
+    if (opts?.toast !== false) {
+      pushToast(
+        level,
+        title,
+        level === "error"
+          ? { detail: opts?.detail, actionLabel: "Details", onAction: () => (notificationsOpen = true) }
+          : { detail: opts?.detail },
+      );
+    }
+  }
+
+  // Bumped on every account change so a slow response for the previous account is dropped.
+  let notifEpoch = 0;
+
+  async function refreshGitHubNotifications(announceNew = false) {
+    if (!githubStatus?.signedIn || loadingNotifications) return;
+    const epoch = notifEpoch;
+    loadingNotifications = true;
+    lastNotifFetchMs = Date.now();
+    try {
+      const list = (await GitHubService.ListNotifications(30)) ?? [];
+      if (epoch !== notifEpoch) return;
+      notificationsError = "";
+      githubNotifications = list;
+      const freshUnread: GitHubNotification[] = [];
+      for (const n of list) {
+        if (n.unread && !seenGitHubUnreadIds.has(n.id)) {
+          seenGitHubUnreadIds.add(n.id);
+          if (seededGitHubNotifs && announceNew) freshUnread.push(n);
+        }
+      }
+      seededGitHubNotifs = true;
+      if (freshUnread.length === 1) {
+        const n = freshUnread[0];
+        pushToast("info", n.title, {
+          detail: `${n.repo} · ${formatNotificationReason(n.reason)}`,
+          actionLabel: "Open",
+          onAction: () => void openGitHubNotification(n),
+        });
+      } else if (freshUnread.length > 1) {
+        pushToast("info", `${freshUnread.length} new GitHub notifications`, {
+          detail: `${freshUnread[0].repo}: ${freshUnread[0].title}`,
+          actionLabel: "View",
+          onAction: () => (notificationsOpen = true),
+        });
+      }
+    } catch (err) {
+      if (epoch === notifEpoch) notificationsError = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (epoch === notifEpoch) loadingNotifications = false;
+    }
+  }
+
+  async function openGitHubNotification(item: GitHubNotification) {
+    if (item.unread) {
+      githubNotifications = githubNotifications.map((n) => (n.id === item.id ? { ...n, unread: false } : n));
+      void GitHubService.MarkNotificationRead(item.id).catch(() => {});
+    }
+    if (item.webUrl) {
+      await GitHubService.OpenGitHubURL(item.webUrl).catch(() => {});
+    }
+  }
+
+  function markGitHubNotificationRead(id: string) {
+    githubNotifications = githubNotifications.map((n) => (n.id === id ? { ...n, unread: false } : n));
+    void GitHubService.MarkNotificationRead(id).catch(() => {});
+  }
+
+  function markAllNotificationsRead() {
+    const hadGitHubUnread = githubNotifications.some((n) => n.unread);
+    githubNotifications = githubNotifications.map((n) => (n.unread ? { ...n, unread: false } : n));
+    activityNotifications = activityNotifications.map((a) => (a.unread ? { ...a, unread: false } : a));
+    if (hadGitHubUnread && githubStatus?.signedIn) {
+      void GitHubService.MarkAllNotificationsRead().catch(() => {});
+    }
+  }
+
+  function markActivityRead(id: number) {
+    activityNotifications = activityNotifications.map((a) => (a.id === id ? { ...a, unread: false } : a));
+  }
+
+  function clearActivityNotifications() {
+    activityNotifications = [];
+  }
+
+    // GitHub notification background polling obeys settings.notificationPollSeconds (0 = manual only).
+  $effect(() => {
+    const seconds = settings.notificationPollSeconds;
+    const signedIn = !!githubStatus?.signedIn;
+    if (!signedIn || seconds <= 0) return;
+    const timer = setInterval(() => {
+      void refreshGitHubNotifications(true);
+    }, seconds * 1000);
+    return () => clearInterval(timer);
+  });
+
   onMount(() => {
     GitService.GetOS()
       .then((os) => (isMac = os === "darwin"))
+      .catch(() => {});
+
+    GitHubService.GetStatus()
+      .then((st) => {
+        githubStatus = st;
+        // On first launch (not signed in and never prompted yet), ask to authorize GitHub.
+        if (!st.signedIn && !st.prompted) {
+          githubModalOpen = true;
+        } else if (st.signedIn) {
+          void refreshGitHubNotifications(false);
+        }
+      })
       .catch(() => {});
 
     void restoreSession();
@@ -168,11 +377,26 @@
     const offRecent = Events.On("recent:updated", (ev: { data: string[] }) => {
       recentRepos = ev.data ?? [];
     });
+    const offDropped = Events.On("repo:dropped", (ev: { data: { repos: string[] | null; errors: string[] | null } }) => {
+      const repos = ev.data?.repos ?? [];
+      const errors = ev.data?.errors ?? [];
+      for (const msg of errors) {
+        error = msg;
+        recordActivity("error", msg, { repo: "Open repository" });
+      }
+      void (async () => {
+        for (const path of repos) await openRepoPath(path);
+      })();
+    });
+
+    window.addEventListener("keydown", onGlobalKey, true);
 
     return () => {
+      window.removeEventListener("keydown", onGlobalKey, true);
       offSelect();
       offOpen();
       offRecent();
+      offDropped();
     };
   });
 
@@ -191,10 +415,24 @@
   }
 
   function onGlobalKey(e: KeyboardEvent) {
-    // Cmd+F (Ctrl+F elsewhere); leave it to the terminal when it has focus.
-    if (e.key.toLowerCase() === "f" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+    if (settingsOpen) return;
+    if (matchesShortcut(e, settings.shortcuts.openSettings, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      openSettings("appearance");
+      return;
+    }
+    if (matchesShortcut(e, settings.shortcuts.toggleTerminal, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleTerminal();
+      return;
+    }
+    // Search commits (default Cmd+F / Ctrl+F); leave it to the terminal when it has focus.
+    if (matchesShortcut(e, settings.shortcuts.search, isMac)) {
       if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return;
       e.preventDefault();
+      e.stopPropagation();
       openSearch();
     }
   }
@@ -266,7 +504,13 @@
         // Stash diff tabs of stashes that are gone show nothing useful.
         const alive = new Set(stashes.map((s) => s.hash));
         diffTabs = diffTabs.filter((t) => t.source.kind !== "stash" || alive.has(t.source.hash));
-        if (!activeView.startsWith("config:") && !diffTabs.some((t) => t.key === activeView)) activeView = "history";
+        if (
+          activeView !== "releases" &&
+          !activeView.startsWith("config:") &&
+          !diffTabs.some((t) => t.key === activeView)
+        ) {
+          activeView = "history";
+        }
       })
       .catch(() => {});
     const [refs, firstText] = await Promise.all([
@@ -293,8 +537,64 @@
       });
   }
 
+  function resetAvatars() {
+    avatarEpoch++;
+    inflightAvatars.clear();
+    authorAvatars = {};
+  }
+
+  function requestCommitAvatars(queries: CommitAuthorQuery[]) {
+    if (!githubStatus?.signedIn || !repoPath || queries.length === 0) return;
+    const fresh: CommitAuthorQuery[] = [];
+    for (const q of queries) {
+      if (!q.key || q.key in authorAvatars || inflightAvatars.has(q.key)) continue;
+      inflightAvatars.add(q.key);
+      fresh.push(q);
+      if (fresh.length >= 24) break;
+    }
+    if (fresh.length === 0) return;
+
+    const targetPath = repoPath;
+    const epoch = avatarEpoch;
+    GitHubService.ResolveCommitAvatars(targetPath, fresh)
+      .then((resolved) => {
+        for (const q of fresh) inflightAvatars.delete(q.key);
+        if (epoch !== avatarEpoch || !githubStatus?.signedIn || !resolved) return;
+        const next: Record<string, string> = { ...authorAvatars };
+        let changed = false;
+        for (const [k, v] of Object.entries(resolved)) {
+          if (v !== undefined && next[k] !== v) {
+            next[k] = v;
+            changed = true;
+          }
+        }
+        if (changed) authorAvatars = next;
+      })
+      .catch(() => {
+        for (const q of fresh) inflightAvatars.delete(q.key);
+      });
+  }
+
+  // Pre-warm avatars for the top commits whenever signed in to GitHub.
+  $effect(() => {
+    if (!githubStatus?.signedIn || !settings.showGraphAvatars || !repoPath || commits.length === 0) return;
+    const known = authorAvatars;
+    const topLimit = Math.min(commits.length, 250);
+    const batch: CommitAuthorQuery[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < topLimit && batch.length < 24; i++) {
+      const c = commits[i];
+      const key = authorAvatarKey(c.author, c.email);
+      if (key in known || inflightAvatars.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      batch.push({ key, name: c.author, email: c.email, sampleHash: c.hash });
+    }
+    if (batch.length > 0) requestCommitAvatars(batch);
+  });
+
   function resetView() {
     graphSeq++;
+    resetAvatars();
     remoteInfos = [];
     stashes = [];
     worktrees = [];
@@ -305,6 +605,7 @@
     diffTabs = [];
     configTabs = [];
     configDirty = {};
+    releasesOpen = false;
     activeView = "history";
     commits = [];
     work = null;
@@ -386,10 +687,12 @@
 
   async function loadRepo(targetPath: string) {
     const seq = ++loadSeq;
+    resetAvatars();
     selectedHash = "";
     diffTabs = [];
     configTabs = [];
     configDirty = {};
+    releasesOpen = false;
     activeView = "history";
     loading = true;
     syncNote = "";
@@ -420,9 +723,13 @@
   async function afterReword(newHash: string) {
     await loadGraph(repoPath);
     diffTabs = diffTabs.filter((t) => t.source.kind !== "commit");
-    activeView = activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView) ? activeView : "history";
+    activeView =
+      activeView === "releases" || activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView)
+        ? activeView
+        : "history";
     selectedHash = newHash;
     await refreshWork();
+    recordActivity("success", `Updated commit message (${newHash.slice(0, 7)})`);
   }
 
   async function afterCommit(push: boolean) {
@@ -430,13 +737,23 @@
     await refreshWork();
     // Uncommitted diffs are obsolete once committed.
     diffTabs = diffTabs.filter((t) => t.source.kind !== "wip");
-    activeView = activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView) ? activeView : "history";
+    activeView =
+      activeView === "releases" || activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView)
+        ? activeView
+        : "history";
     // Show the commit that was just made.
     changesOpen = false;
     selectedHash = refsInfo?.head ?? "";
     if (push) {
-      if (remotes.length === 0) error = "Committed, but this repository has no remote to push to";
-      else await executePush(pushRemote || remotes[0]);
+      if (remotes.length === 0) {
+        error = "Committed, but this repository has no remote to push to";
+        recordActivity("error", "Committed, but no remote is configured to push");
+      } else {
+        recordActivity("success", `Committed on ${branch || "HEAD"}`, { toast: false });
+        await executePush(pushRemote || remotes[0]);
+      }
+    } else {
+      recordActivity("success", `Committed on ${branch || "HEAD"}`);
     }
   }
 
@@ -468,6 +785,13 @@
     }
   }
 
+  function onWindowFocus() {
+    void refreshWork();
+    if (githubStatus?.signedIn && Date.now() - lastNotifFetchMs > 25_000) {
+      void refreshGitHubNotifications(true);
+    }
+  }
+
   async function handlePull() {
     if (!repoPath || syncing) return;
     syncing = true;
@@ -475,12 +799,15 @@
     error = "";
     try {
       const out = await GitService.PullRepo(repoPath, pullRemote);
-      syncNote = out ? out.split("\n")[0] : "Pull completed";
+      const summary = out ? out.split("\n")[0] : `Pulled from ${pullRemote || "remote"}`;
+      syncNote = summary;
+      recordActivity("success", summary);
       await loadGraph(repoPath);
       void refreshWork();
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
+      recordActivity("error", `Pull failed${pullRemote ? ` (${pullRemote})` : ""}`, { detail: error });
     } finally {
       syncing = false;
     }
@@ -490,18 +817,22 @@
   async function runAction(note: string, action: () => Promise<string | void>): Promise<boolean> {
     if (!repoPath || syncing) return false;
     const path = repoPath;
+    const targetRepoName = folderName(path);
     syncing = true;
     syncNote = note;
     error = "";
     try {
       const out = await action();
-      syncNote = (out && out.split("\n")[0]) || "";
+      const summary = (out && out.split("\n")[0]) || "";
+      syncNote = summary;
+      if (summary) recordActivity("success", summary, { repo: targetRepoName });
       await loadGraph(path);
       await refreshWork();
       return true;
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
+      recordActivity("error", note.replace(/\.\.\.$/, " failed"), { detail: error, repo: targetRepoName });
       return false;
     } finally {
       syncing = false;
@@ -651,6 +982,7 @@
     error = "";
     if (remotes.length === 0) {
       error = "No remotes configured for this repository";
+      recordActivity("error", error);
       return;
     }
     if (!pushRemote && remotes.length > 1) {
@@ -668,12 +1000,15 @@
     error = "";
     try {
       const out = await GitService.PushRepo(repoPath, remote);
-      syncNote = out ? out.split("\n")[0] : `Pushed to ${remote}`;
+      const summary = out ? out.split("\n")[0] : `Pushed to ${remote}`;
+      syncNote = summary;
+      recordActivity("success", `Pushed to ${remote}`, { detail: out && out.split("\n")[0] !== `Pushed to ${remote}` ? out.split("\n")[0] : undefined });
       await loadGraph(repoPath);
       void refreshWork();
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
+      recordActivity("error", `Push to ${remote} failed`, { detail: error });
     } finally {
       syncing = false;
     }
@@ -696,11 +1031,93 @@
       error = err instanceof Error ? err.message : String(err);
     }
   }
+
+  async function closeGitHubModal() {
+    githubModalOpen = false;
+    if (githubStatus && !githubStatus.prompted) {
+      githubStatus = await GitHubService.DismissPrompt().catch(() => githubStatus);
+    }
+  }
+
+  function applyGitHubAccountStatus(next: AccountStatus) {
+    const prevLogin = (githubStatus?.login ?? "").toLowerCase();
+    const nextLogin = (next.login ?? "").toLowerCase();
+    const accountChanged = prevLogin !== nextLogin || !!githubStatus?.signedIn !== next.signedIn;
+    githubStatus = next;
+    if (!accountChanged) return;
+
+    resetAvatars();
+    notifEpoch++;
+    loadingNotifications = false;
+    githubNotifications = [];
+    notificationsError = "";
+    seededGitHubNotifs = false;
+    seenGitHubUnreadIds.clear();
+    lastNotifFetchMs = 0;
+    if (next.signedIn) {
+      void refreshGitHubNotifications(false);
+    }
+  }
+
+  async function switchGitHubAccount(login: string) {
+    if (!login || githubStatus?.login?.toLowerCase() === login.toLowerCase()) return;
+    try {
+      const next = await GitHubService.SwitchAccount(login);
+      applyGitHubAccountStatus(next);
+      syncNote = `Switched GitHub account to @${next.login}`;
+      recordActivity("info", `Switched GitHub account to @${next.login}`, { repo: "GitHub" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      error = msg;
+      recordActivity("error", `Failed to switch to @${login}`, { detail: msg, repo: "GitHub" });
+    }
+  }
+
+  async function removeGitHubAccount(login: string) {
+    if (!login) return;
+    const wasActive = githubStatus?.login?.toLowerCase() === login.toLowerCase();
+    try {
+      const next = await GitHubService.RemoveAccount(login);
+      applyGitHubAccountStatus(next);
+      if (wasActive && next.signedIn) {
+        syncNote = `Signed out @${login} · Switched to @${next.login}`;
+        recordActivity("info", `Signed out @${login} · Switched to @${next.login}`, { repo: "GitHub" });
+      } else {
+        recordActivity("info", `Removed GitHub account @${login}`, { repo: "GitHub" });
+      }
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function signOutGitHub() {
+    const prev = githubStatus?.login ?? "";
+    const next = await GitHubService.SignOut().catch(() => null);
+    if (!next) return;
+    applyGitHubAccountStatus(next);
+    if (next.signedIn && prev) {
+      syncNote = `Signed out @${prev} · Switched to @${next.login}`;
+      recordActivity("info", `Signed out @${prev} · Switched to @${next.login}`, { repo: "GitHub" });
+    } else {
+      recordActivity("info", prev ? `Signed out @${prev}` : "Signed out of GitHub", { repo: "GitHub" });
+    }
+  }
+
+  async function signOutAllGitHub() {
+    const next = await GitHubService.SignOutAll().catch(() => null);
+    if (!next) return;
+    applyGitHubAccountStatus(next);
+    recordActivity("info", "Signed out of all GitHub accounts", { repo: "GitHub" });
+  }
 </script>
 
-<svelte:window onfocus={refreshWork} onkeydown={onGlobalKey} />
+<svelte:window onfocus={onWindowFocus} />
 
-<div class="flex h-full flex-col bg-app-bg text-app-text">
+<div
+  class="flex h-full flex-col bg-app-bg text-app-text"
+  data-file-drop-target
+  data-drop-zone="app"
+>
   <TitleBar
     tabs={tabItems}
     {activeId}
@@ -710,9 +1127,30 @@
     onReorderTab={reorderTab}
     {isMac}
     {recentRepos}
+    {githubStatus}
+    activeRepoName={repoName}
+    {githubNotifications}
+    {activityNotifications}
+    {loadingNotifications}
+    {notificationsError}
+    bind:notificationsOpen
     onOpen={openRepo}
     onOpenPath={openRepoPath}
     onClearRecent={clearRecent}
+    onOpenGitHubAuth={() => (githubModalOpen = true)}
+    onSwitchGitHubAccount={(login) => void switchGitHubAccount(login)}
+    onRemoveGitHubAccount={(login) => void removeGitHubAccount(login)}
+    onSignOutGitHub={signOutGitHub}
+    onSignOutAllGitHub={() => void signOutAllGitHub()}
+    onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
+    onOpenSettings={() => openSettings("appearance")}
+    settingsShortcut={formatShortcut(settings.shortcuts.openSettings, isMac)}
+    onRefreshNotifications={() => void refreshGitHubNotifications(true)}
+    onOpenGitHubNotification={(item) => void openGitHubNotification(item)}
+    onMarkGitHubNotificationRead={markGitHubNotificationRead}
+    onMarkAllNotificationsRead={markAllNotificationsRead}
+    onClearActivity={clearActivityNotifications}
+    onMarkActivityRead={markActivityRead}
   />
   <Toolbar
     {repoName}
@@ -740,8 +1178,11 @@
     onSwitchBranch={switchBranch}
     onOpenBranchTab={openBranchTab}
     onOpenConfigFile={openConfigFile}
+    onReleases={openReleases}
+    terminalShortcut={formatShortcut(settings.shortcuts.toggleTerminal, isMac)}
+    searchShortcut={formatShortcut(settings.shortcuts.search, isMac)}
   />
-  <div class="flex min-h-0 flex-1">
+  <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <Sidebar
       {repoPath}
       {branch}
@@ -756,6 +1197,7 @@
       busy={syncing}
       onSelectStash={selectStash}
       onOpenConfigFile={openConfigFile}
+      onOpenReleases={openReleases}
       onJump={jumpTo}
       onSwitch={switchBranch}
       onOpenTab={openBranchTab}
@@ -767,8 +1209,8 @@
       onCreateTag={createTag}
       onDeleteTag={deleteTag}
     />
-    <div class="flex min-w-0 flex-1 flex-col">
-      {#if diffTabs.length > 0 || configTabs.length > 0}
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {#if releasesOpen || diffTabs.length > 0 || configTabs.length > 0}
         <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
           <button
             class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
@@ -778,6 +1220,21 @@
           >
             <IconHistory class="size-3.5" />History
           </button>
+          {#if releasesOpen}
+            <div
+              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'releases'
+                ? 'bg-app-panel text-app-text'
+                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+            >
+              <button class="flex items-center gap-1.5" onclick={() => (activeView = "releases")}>
+                <IconPackage class="size-3.5 shrink-0 text-app-accent" />
+                <span>Releases</span>
+              </button>
+              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
+                <IconX class="size-3" />
+              </button>
+            </div>
+          {/if}
           {#each configTabs as fileName (fileName)}
             {@const key = `config:${fileName}`}
             <div
@@ -813,6 +1270,30 @@
           {/each}
         </div>
       {/if}
+      {#if repoPath && releasesOpen}
+        <div class="min-h-0 min-w-0 flex-1 {activeView === 'releases' ? 'flex' : 'hidden'}">
+          {#key repoPath}
+            <ReleasesView
+              {repoPath}
+              {branch}
+              refs={refsInfo?.refs ?? []}
+              remoteCount={remoteInfos.length}
+              signedIn={!!githubStatus?.signedIn}
+              accountLogin={githubStatus?.login ?? ""}
+              onOpenGitHubAuth={() => (githubModalOpen = true)}
+              onReleaseActivity={(level, title, detail) => recordActivity(level, title, { detail })}
+              onTagsMayHaveChanged={() => {
+                const r = pushRemote || remotes[0];
+                if (r && repoPath) {
+                  GitService.FetchRemote(repoPath, r)
+                    .then(() => loadGraph(repoPath))
+                    .catch(() => {});
+                }
+              }}
+            />
+          {/key}
+        </div>
+      {/if}
       {#if repoPath}
         {#each configTabs as fileName (`${repoPath}:${fileName}`)}
           <div class="min-h-0 min-w-0 flex-1 {activeConfigFile === fileName ? 'flex' : 'hidden'}">
@@ -820,6 +1301,9 @@
               {repoPath}
               {fileName}
               {isMac}
+              shortcuts={settings.shortcuts}
+              showInlineGhost={settings.editorShowInlineGhost}
+              defaultPanelOpen={settings.editorAutoOpenSuggestions}
               onDirtyChange={(d) => (configDirty[fileName] = d)}
               onSaved={() => {
                 void refreshWork();
@@ -834,7 +1318,7 @@
           <DiffTabView {repoPath} source={activeDiff.source} {work} />
         {/key}
       {/if}
-      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile ? 'hidden' : 'flex'}">
+      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' ? 'hidden' : 'flex'}">
     {#key repoPath}
     <CommitList
       bind:this={commitList}
@@ -857,6 +1341,9 @@
         selectedStash = "";
         selectedHash = hash;
       }}
+      showAvatars={!!githubStatus?.signedIn && settings.showGraphAvatars}
+      avatars={authorAvatars}
+      onNeedAvatars={requestCommitAvatars}
     />
     {/key}
       </div>
@@ -900,6 +1387,7 @@
     <TerminalPanel
       terminals={terminals.map((t) => ({ id: `tab-${t.tabId}`, dir: t.dir }))}
       activeId={activeTerminal?.shown ? `tab-${activeTerminal.tabId}` : ""}
+      fontSize={settings.terminalFontSize}
       onClose={closeTerminal}
     />
   {/if}
@@ -910,7 +1398,43 @@
       onCancel={() => (pushRemotes = null)}
     />
   {/if}
-  <StatusBar {status} commitCount={commits.length} />
+  {#if githubModalOpen}
+    <GitHubAuthModal
+      status={githubStatus}
+      onAuthenticated={(next) => {
+        applyGitHubAccountStatus(next);
+        githubModalOpen = false;
+        syncNote = `Signed in to GitHub as @${next.login}`;
+        recordActivity("success", `Signed in to GitHub as @${next.login}`, { repo: "GitHub" });
+      }}
+      onSwitchAccount={(login) => void switchGitHubAccount(login)}
+      onClose={closeGitHubModal}
+    />
+  {/if}
+  {#if settingsOpen}
+    <SettingsModal
+      {settings}
+      {isMac}
+      initialTab={settingsTab}
+      {githubStatus}
+      onChange={(next) => (settings = next)}
+      onOpenGitHubAuth={() => (githubModalOpen = true)}
+      onSwitchGitHubAccount={(login) => void switchGitHubAccount(login)}
+      onRemoveGitHubAccount={(login) => void removeGitHubAccount(login)}
+      onSignOutGitHub={signOutGitHub}
+      onSignOutAllGitHub={() => void signOutAllGitHub()}
+      onClose={() => (settingsOpen = false)}
+    />
+  {/if}
+  <ToastStack {toasts} onDismiss={dismissToast} />
+  <TooltipHost />
+  <StatusBar
+    {status}
+    commitCount={commits.length}
+    {unreadPreview}
+    onOpenNotifications={() => (notificationsOpen = true)}
+    onOpenShortcuts={() => openSettings("shortcuts")}
+  />
 </div>
 
 <Splash />

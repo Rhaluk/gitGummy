@@ -8,10 +8,16 @@ export type GraphCommit = {
   /** Author time, unix seconds. */
   time: number;
   author: string;
+  email: string;
   subject: string;
 };
 
-/** Parse GetCommitLog output: "hash\tparents\ttime\tauthor\tsubject\n" per commit. */
+/** Consistent cache key for an author across commits in a repository. */
+export function authorAvatarKey(author: string, email: string): string {
+  return `${email.trim().toLowerCase()}|${author.trim().toLowerCase()}`;
+}
+
+/** Parse GetCommitLog output: "hash\tparents\ttime\tauthor\temail\tsubject\n" per commit. */
 export function parseCommitLog(text: string): GraphCommit[] {
   const out: GraphCommit[] = [];
   let pos = 0;
@@ -23,14 +29,16 @@ export function parseCommitLog(text: string): GraphCommit[] {
     const t2 = text.indexOf("\t", t1 + 1);
     const t3 = text.indexOf("\t", t2 + 1);
     const t4 = text.indexOf("\t", t3 + 1);
-    if (t1 !== -1 && t4 !== -1 && t4 < end) {
+    const t5 = text.indexOf("\t", t4 + 1);
+    if (t1 !== -1 && t5 !== -1 && t5 < end) {
       const p = text.slice(t1 + 1, t2);
       out.push({
         hash: text.slice(pos, t1),
         parents: p ? p.split(" ") : [],
         time: Number(text.slice(t2 + 1, t3)),
         author: text.slice(t3 + 1, t4),
-        subject: text.slice(t4 + 1, end),
+        email: text.slice(t4 + 1, t5),
+        subject: text.slice(t5 + 1, end),
       });
     }
     pos = end + 1;

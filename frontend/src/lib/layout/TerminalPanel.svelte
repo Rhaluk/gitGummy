@@ -8,8 +8,14 @@
   let {
     terminals,
     activeId,
+    fontSize = 12,
     onClose,
-  }: { terminals: { id: string; dir: string }[]; activeId: string; onClose: () => void } = $props();
+  }: {
+    terminals: { id: string; dir: string }[];
+    activeId: string;
+    fontSize?: number;
+    onClose: () => void;
+  } = $props();
 
   let height = $state(280);
   const active = $derived(terminals.find((t) => t.id === activeId));
@@ -41,7 +47,7 @@
   </div>
   <div class="min-h-0 flex-1">
     {#each terminals as t (t.id)}
-      <TerminalHost id={t.id} dir={t.dir} visible={t.id === activeId} />
+      <TerminalHost id={t.id} dir={t.dir} visible={t.id === activeId} {fontSize} />
     {/each}
   </div>
 </div>

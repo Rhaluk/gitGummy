@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Ref, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
-  import { layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
+  import { authorAvatarKey, layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
   import { relativeTime } from "../format";
   import { buildSearchIndex, findMatches, highlight } from "../search";
   import { tick, untrack } from "svelte";
@@ -16,6 +16,8 @@
   import IconCloud from "~icons/lucide/cloud";
   import IconFolderOpen from "~icons/lucide/folder-open";
 
+  type AvatarRequest = { key: string; name: string; email: string; sampleHash: string };
+
   let {
     commits,
     refsByHash,
@@ -28,6 +30,9 @@
     selected,
     onSelectWip,
     onSelectCommit,
+    showAvatars = false,
+    avatars = {},
+    onNeedAvatars,
   }: {
     commits: GraphCommit[];
     refsByHash: Map<string, Ref[]>;
@@ -40,13 +45,17 @@
     selected: string;
     onSelectWip: () => void;
     onSelectCommit: (hash: string) => void;
+    showAvatars?: boolean;
+    avatars?: Record<string, string>;
+    onNeedAvatars?: (queries: AvatarRequest[]) => void;
   } = $props();
 
   const ROW_H = 44;
   const OVERSCAN = 12;
-  const LANE_W = 16;
-  const PAD_X = 10;
   const MAX_LANES = 24;
+  const laneW = $derived(showAvatars ? 22 : 16);
+  const padX = 10;
+  let brokenAvatars = $state<Record<string, boolean>>({});
   const PALETTE = ["#3aa0d8", "#e5534b", "#57ab5a", "#d29922", "#b083f0", "#39c5cf", "#f47067", "#e275ad", "#3aa0d8"];
 
   const WIP = "wip";
@@ -64,11 +73,11 @@
   // Uncommitted changes are laid out as a pseudo commit on top of HEAD.
   const showWip = $derived(hasWork && !!head);
   const rows = $derived<GraphCommit[]>(
-    showWip ? [{ hash: WIP, parents: [head], time: 0, author: "", subject: "" }, ...commits] : commits,
+    showWip ? [{ hash: WIP, parents: [head], time: 0, author: "", email: "", subject: "" }, ...commits] : commits,
   );
   const layout = $derived(layoutGraph(rows, showWip));
 
-  const laneX = (l: number) => PAD_X + LANE_W / 2 + Math.min(l, MAX_LANES - 1) * LANE_W;
+  const laneX = (l: number) => padX + laneW / 2 + Math.min(l, MAX_LANES - 1) * laneW;
 
   // Virtual scrolling: only rows in (and near) the viewport are rendered.
   let scrollTop = $state(0);
@@ -77,6 +86,27 @@
   const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + (viewH || 700)) / ROW_H) + OVERSCAN));
   const visible = $derived(Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k));
   let scroller: HTMLDivElement | undefined = $state();
+
+  // Request GitHub avatars for any visible commit authors not yet resolved.
+  $effect(() => {
+    if (!showAvatars || !onNeedAvatars) return;
+    const vis = visible;
+    const allRows = rows;
+    const known = avatars;
+    const missing: AvatarRequest[] = [];
+    const seen = new Set<string>();
+    for (const r of vis) {
+      const c = allRows[r];
+      if (!c || c.hash === WIP) continue;
+      const key = authorAvatarKey(c.author, c.email);
+      if (key in known || seen.has(key)) continue;
+      seen.add(key);
+      missing.push({ key, name: c.author, email: c.email, sampleHash: c.hash });
+    }
+    if (missing.length > 0) {
+      untrack(() => onNeedAvatars(missing));
+    }
+  });
 
   function scrollToRow(r: number) {
     if (!scroller) return;
@@ -89,9 +119,9 @@
   // ---- Search: subject, author and hash of every loaded commit. ----
   let searchOpen = $state(false);
   let query = $state("");
-  let activeQuery = $state(""); // query after a short pause in typing
-  let current = $state(-1); // position in `matches` of the highlighted result
-  let landed = false; // whether `current` has been selected yet
+  let activeQuery = $state("");
+  let current = $state(-1);
+  let landed = false;
   let searchInput: HTMLInputElement | undefined = $state();
 
   /** Scroll a commit into view (e.g. picked from the sidebar). */
@@ -134,7 +164,6 @@
   });
   const wipOffset = $derived(showWip ? 1 : 0);
 
-  // A new query shows its first result without selecting it.
   $effect(() => {
     const m = matches;
     untrack(() => {
@@ -144,10 +173,8 @@
     });
   });
 
-  /** Step through results; the result reached is selected, opening its details. */
   function step(dir: 1 | -1) {
     if (!matches || matches.length === 0) return;
-    // The first step after a new query selects the result already shown.
     if (landed || current < 0) current = (current + dir + matches.length) % matches.length;
     landed = true;
     const i = matches[current];
@@ -160,13 +187,11 @@
       e.preventDefault();
       closeSearch();
     } else if (e.key === "Tab" && matches && matches.length > 0) {
-      // Tab steps through results like Enter; with no results it moves focus as usual.
       e.preventDefault();
       step(e.shiftKey ? -1 : 1);
     } else if (e.key === "Enter" || e.key === "ArrowDown") {
       e.preventDefault();
       if (query.trim() !== activeQuery) {
-        // Typed faster than the pause: search now, then land on the first result.
         activeQuery = query.trim();
         void tick().then(() => step(1));
       } else step(e.shiftKey ? -1 : 1);
@@ -176,7 +201,6 @@
     }
   }
 
-  // The graph column fits the lanes in use around the viewport, stepped by 2 lanes for calm stability.
   const lanesShown = $derived.by(() => {
     const { lane, edgeStart, edges } = layout;
     let max = 0;
@@ -187,17 +211,15 @@
     }
     return Math.min(MAX_LANES, Math.max(2, Math.ceil((max + 1) / 2) * 2));
   });
-  const graphW = $derived(Math.max(64, lanesShown * LANE_W + PAD_X * 2));
+  const graphW = $derived(Math.max(64, lanesShown * laneW + padX * 2));
 
   type RailSeg = { d: string; color: number; curved: boolean };
 
   /**
    * Metro-rail curve between (x0, y0) and (x1, y1) where y1 - y0 = ROW_H.
-   * Straight vertical segments leave/enter commit nodes purely vertically;
-   * lane changes bend smoothly around the row boundary ym. Each row renders
-   * both incoming [-ROW_H/2 .. ROW_H/2] and outgoing [ROW_H/2 .. 3*ROW_H/2]
-   * halves inside a clipped [0, ROW_H] SVG underneath its own node, so lines
-   * never paint on top of neighbor nodes.
+   * Each row renders both incoming [-ROW_H/2 .. ROW_H/2] and outgoing
+   * [ROW_H/2 .. 3*ROW_H/2] halves inside a clipped [0, ROW_H] SVG underneath
+   * its own node/avatar, so lines never paint on top of neighbor nodes.
    */
   function metroPath(x0: number, x1: number, y0: number, y1: number): string {
     if (x0 === x1) return `M${x0} ${y0}V${y1}`;
@@ -237,10 +259,6 @@
     tooltip: string;
   };
 
-  /**
-   * Collapse matching local + remote-tracking branches on the same commit into
-   * a single unified badge (e.g. `main` + `origin/main` -> `[✓ main ☁]`).
-   */
   function buildBadges(hash: string): { shown: DisplayBadge[]; extraCount: number; allTooltip: string } {
     const raw = refsByHash.get(hash);
     if (!raw || raw.length === 0) return { shown: [], extraCount: 0, allTooltip: "" };
@@ -386,6 +404,8 @@
             {@const ci = r - wipOffset}
             {@const dimmed = isMatch !== null && (isWip || isMatch[ci] === 0)}
             {@const isCurrent = matches !== null && current >= 0 && matches[current] === ci && !isWip}
+            {@const avatarUrl = !isWip && showAvatars ? avatars[authorAvatarKey(c.author, c.email)] : ""}
+            {@const hasAvatar = !!avatarUrl && !brokenAvatars[avatarUrl]}
 
             <button
               class="relative flex w-full items-stretch border-b border-app-border/40 text-left text-sm hover:bg-app-hover {isSelected
@@ -394,7 +414,7 @@
               style="height: {ROW_H}px"
               onclick={() => (isWip ? onSelectWip() : onSelectCommit(c.hash))}
             >
-              <!-- Graph Rail Column (clipped per row so lines never paint over neighbor nodes) -->
+              <!-- Graph Rail Column (clipped per row so lines never paint over neighbor nodes or avatars) -->
               <div class="relative h-full shrink-0 overflow-hidden border-r border-app-border/50" style="width: {graphW}px">
                 <svg class="block" width={graphW} height={ROW_H} aria-hidden="true">
                   {#each rails.straight as seg, k (`s:${k}`)}
@@ -431,7 +451,7 @@
                       stroke-width="2"
                       stroke-dasharray="2.5 2"
                     />
-                  {:else}
+                  {:else if !hasAvatar}
                     <circle cx={cx} cy={cy} r={isHead ? 8 : 6.5} fill="var(--color-app-bg)" />
                     {#if isHead}
                       <circle cx={cx} cy={cy} r="6.25" fill="var(--color-app-bg)" stroke={color} stroke-width="2.25" />
@@ -444,6 +464,21 @@
                     {/if}
                   {/if}
                 </svg>
+
+                {#if hasAvatar}
+                  <img
+                    src={avatarUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    onerror={() => (brokenAvatars[avatarUrl] = true)}
+                    class="pointer-events-none absolute top-1/2 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-app-bg object-cover"
+                    style="left: {cx}px; border: 2px solid {color}; box-shadow: 0 0 0 1.5px {isHead
+                      ? 'var(--color-app-text)'
+                      : 'var(--color-app-bg)'};"
+                  />
+                {/if}
               </div>
 
               <!-- Inline Ref Badges + Commit Subject -->

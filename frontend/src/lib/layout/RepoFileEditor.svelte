@@ -2,6 +2,14 @@
   import { tick, untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { PathSuggestion } from "../../../bindings/gitgummy/internal/git/models";
+  import { tooltip } from "../tooltip";
+  import {
+    DEFAULT_SHORTCUTS,
+    formatShortcut,
+    matchesShortcut,
+    type ShortcutBinding,
+    type ShortcutId,
+  } from "../settings";
   import IconFolder from "~icons/lucide/folder";
   import IconFile from "~icons/lucide/file";
   import IconTag from "~icons/lucide/file-code";
@@ -17,20 +25,25 @@
     repoPath,
     fileName,
     isMac = true,
+    shortcuts = DEFAULT_SHORTCUTS,
+    showInlineGhost = true,
+    defaultPanelOpen = true,
     onDirtyChange,
     onSaved,
   }: {
     repoPath: string;
     fileName: string;
     isMac?: boolean;
+    shortcuts?: Record<ShortcutId, ShortcutBinding>;
+    showInlineGhost?: boolean;
+    defaultPanelOpen?: boolean;
     onDirtyChange?: (dirty: boolean) => void;
     onSaved?: () => void;
   } = $props();
 
-  const saveShortcut = $derived(isMac ? "⌘S" : "Ctrl+S");
-  const toggleShortcut = $derived(isMac ? "⌘J" : "Ctrl+J");
-  const jumpBarShortcut = $derived(isMac ? "⌥↓" : "Alt+↓");
-  const reverseTabShortcut = $derived(isMac ? "⇧Tab" : "Shift+Tab");
+  const saveShortcut = $derived(formatShortcut(shortcuts.editorSave, isMac));
+  const toggleShortcut = $derived(formatShortcut(shortcuts.editorToggleSuggestions, isMac));
+  const jumpBarShortcut = $derived(formatShortcut(shortcuts.editorFocusSuggestions, isMac));
 
   type CycleState = {
     replaceStart: number;
@@ -65,7 +78,8 @@
   let panelHeight = $state(
     Number.isFinite(savedH) && savedH >= MIN_PANEL_H && savedH <= MAX_PANEL_H ? savedH : 150,
   );
-  let panelOpen = $state(localStorage.getItem(PANEL_OPEN_KEY) !== "false");
+  const savedOpen = localStorage.getItem(PANEL_OPEN_KEY);
+  let panelOpen = $state(savedOpen !== null ? savedOpen !== "false" : untrack(() => defaultPanelOpen));
 
   let content = $state("");
   let savedContent = $state("");
@@ -469,25 +483,11 @@
   }
 
   async function onKeyDown(e: KeyboardEvent) {
-    // Save shortcut: Cmd+S / Ctrl+S
-    if (e.key.toLowerCase() === "s" && (e.metaKey || e.ctrlKey) && !e.altKey) {
-      e.preventDefault();
-      await save();
-      return;
-    }
-
-    // Toggle Suggestions Panel shortcut: Cmd+J / Ctrl+J (or Ctrl+Space)
+    // Focus suggestions bar shortcut (customizable in Settings, default ⌥↓ / Alt+↓)
     if (
-      (e.key.toLowerCase() === "j" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) ||
-      (e.code === "Space" && e.ctrlKey && !e.metaKey && !e.altKey)
+      matchesShortcut(e, shortcuts.editorFocusSuggestions, isMac) ||
+      (e.key === "ArrowDown" && e.ctrlKey && !e.metaKey && !e.altKey)
     ) {
-      e.preventDefault();
-      togglePanel();
-      return;
-    }
-
-    // Option+Down (⌥↓) or Control+Down (⌃↓) jumps straight into the bottom suggestions bar without mutating editor text.
-    if (e.key === "ArrowDown" && (e.altKey || e.ctrlKey) && !e.metaKey) {
       if (tokenContext.mode !== "comment" && (cycle || tokenContext.query.trim())) {
         e.preventDefault();
         if (!panelOpen) togglePanel(true);
@@ -712,78 +712,109 @@
     cursorPos = content.length;
   }
 
+  function onRootKeyDown(e: KeyboardEvent) {
+    if (matchesShortcut(e, shortcuts.editorSave, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void save();
+      return;
+    }
+    if (
+      matchesShortcut(e, shortcuts.editorToggleSuggestions, isMac) ||
+      (e.code === "Space" && e.ctrlKey && !e.metaKey && !e.altKey)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePanel();
+    }
+  }
+
   const lineCount = $derived(Math.max(1, content.split("\n").length));
   const lineNumbersText = $derived(Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"));
 </script>
 
-<div bind:this={rootEl} class="flex min-h-0 flex-1 flex-col bg-app-bg">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  bind:this={rootEl}
+  onkeydown={onRootKeyDown}
+  class="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg"
+>
   <!-- Editor toolbar -->
-  <div class="flex h-9 shrink-0 items-center gap-2 border-b border-app-border bg-app-panel px-3 text-xs">
-    <span class="font-mono font-semibold text-app-text">{fileName}</span>
-    {#if !fileExists && !loading}
-      <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-        New file — created on save
-      </span>
-    {/if}
-    {#if dirty}
-      <span class="rounded bg-app-accent/20 px-1.5 py-0.5 text-[10px] text-app-accent">Unsaved</span>
-    {:else if saveFlash}
-      <span class="inline-flex items-center gap-1 text-[11px] text-emerald-400">
-        <IconCheck class="size-3.5" />Saved
-      </span>
-    {/if}
-
-    <div class="flex-1"></div>
-
-    <button
-      type="button"
-      class="inline-flex items-center gap-1.5 rounded px-2 py-1 {panelOpen
-        ? 'bg-app-hover text-app-text'
-        : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-      title="Toggle suggestions panel ({toggleShortcut})"
-      onclick={() => togglePanel()}
-    >
-      {#if panelOpen}
-        <IconPanelClose class="size-3.5" />
-      {:else}
-        <IconPanelOpen class="size-3.5" />
+  <div class="flex h-9 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-app-border bg-app-panel px-3 text-xs">
+    <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+      <span class="truncate font-mono font-semibold text-app-text" title={fileName}>{fileName}</span>
+      {#if !fileExists && !loading}
+        <span
+          class="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
+          title="New file — created on save"
+        >
+          New<span class="hidden @[560px]:inline"> file — created on save</span>
+        </span>
       {/if}
-      <span>Suggestions</span>
-      <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px] text-app-muted">{toggleShortcut}</kbd>
-    </button>
+      {#if dirty}
+        <span class="shrink-0 whitespace-nowrap rounded bg-app-accent/20 px-1.5 py-0.5 text-[10px] text-app-accent">
+          Unsaved
+        </span>
+      {:else if saveFlash}
+        <span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-emerald-400">
+          <IconCheck class="size-3.5" />Saved
+        </span>
+      {/if}
+    </div>
 
-    <button
-      type="button"
-      class="inline-flex items-center gap-1 rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
-      title="Rescan repository files"
-      onclick={refreshPaths}
-    >
-      <IconRefresh class="size-3.5" />
-      <span>Refresh</span>
-    </button>
-
-    {#if dirty}
+    <div class="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
-        class="inline-flex items-center gap-1 rounded border border-app-border px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
-        title="Discard unsaved edits"
-        onclick={revert}
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 py-1 {panelOpen
+          ? 'bg-app-hover text-app-text'
+          : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+        use:tooltip={{ label: "Toggle suggestions panel", shortcut: toggleShortcut }}
+        onclick={() => togglePanel()}
       >
-        <IconRotateCcw class="size-3.5" />
-        <span>Revert</span>
+        {#if panelOpen}
+          <IconPanelClose class="size-3.5 shrink-0" />
+        {:else}
+          <IconPanelOpen class="size-3.5 shrink-0" />
+        {/if}
+        <span class="hidden @[460px]:inline">Suggestions</span>
+        <kbd
+          class="hidden rounded border border-app-border bg-app-bg px-1 font-mono text-[10px] text-app-muted @[560px]:inline"
+        >{toggleShortcut}</kbd>
       </button>
-    {/if}
 
-    <button
-      type="button"
-      disabled={saving || loading || (!dirty && fileExists)}
-      class="inline-flex items-center gap-1.5 rounded bg-app-accent px-3 py-1 font-medium text-white hover:brightness-110 disabled:opacity-40"
-      title="Save file ({saveShortcut})"
-      onclick={save}
-    >
-      <IconSave class="size-3.5" />
-      <span>{saving ? "Saving..." : "Save"}</span>
-    </button>
+      <button
+        type="button"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+        use:tooltip={{ label: "Rescan repository files" }}
+        onclick={refreshPaths}
+      >
+        <IconRefresh class="size-3.5 shrink-0" />
+        <span class="hidden @[500px]:inline">Refresh</span>
+      </button>
+
+      {#if dirty}
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-app-border px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+          use:tooltip={{ label: "Discard unsaved edits" }}
+          onclick={revert}
+        >
+          <IconRotateCcw class="size-3.5 shrink-0" />
+          <span class="hidden @[380px]:inline">Revert</span>
+        </button>
+      {/if}
+
+      <button
+        type="button"
+        disabled={saving || loading || (!dirty && fileExists)}
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-app-accent px-3 py-1 font-medium text-white hover:brightness-110 disabled:opacity-40"
+        use:tooltip={{ label: "Save file", shortcut: saveShortcut }}
+        onclick={save}
+      >
+        <IconSave class="size-3.5 shrink-0" />
+        <span>{saving ? "Saving..." : "Save"}</span>
+      </button>
+    </div>
   </div>
 
   {#if error}
@@ -831,12 +862,14 @@
       class="min-h-0 flex-1 resize-none bg-transparent px-3 py-3 font-mono text-xs leading-6 text-app-text outline-none placeholder:text-app-muted/45 select-text"
     ></textarea>
 
-    {#if tokenContext.query.trim() && inlineGhost && displayedSuggestions[0]}
+    {#if showInlineGhost && tokenContext.query.trim() && inlineGhost && displayedSuggestions[0]}
       <div
-        class="pointer-events-none absolute top-2 right-3 flex items-center gap-1.5 rounded border border-app-border bg-app-panel/95 px-2.5 py-1 font-mono text-[11px] text-app-muted shadow-md"
+        class="pointer-events-none absolute top-2 right-3 flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded border border-app-border bg-app-panel/95 px-2.5 py-1 font-mono text-[11px] text-app-muted shadow-md"
       >
-        <span class="text-app-text">{tokenContext.query}</span><span class="text-app-accent">{inlineGhost}</span>
-        <kbd class="ml-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 font-sans text-[10px] text-app-muted">
+        <span class="min-w-0 truncate">
+          <span class="text-app-text">{tokenContext.query}</span><span class="text-app-accent">{inlineGhost}</span>
+        </span>
+        <kbd class="ml-1 shrink-0 rounded border border-app-border bg-app-bg px-1.5 py-0.5 font-sans text-[10px] text-app-muted">
           Tab
         </kbd>
       </div>
@@ -859,16 +892,16 @@
       ></div>
 
       <div
-        class="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-app-border/70 px-3 text-[11px] text-app-muted {barFocused
+        class="flex h-7 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-app-border/70 px-3 text-[11px] text-app-muted {barFocused
           ? 'bg-app-accent/10'
           : ''}"
       >
-        <div class="flex min-w-0 items-center gap-2 truncate">
-          <span class="font-semibold tracking-wide uppercase {barFocused ? 'text-app-accent' : 'text-app-text'}">
+        <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+          <span class="shrink-0 font-semibold tracking-wide uppercase {barFocused ? 'text-app-accent' : 'text-app-text'}">
             {barFocused ? "Suggestions Bar Active" : "Suggestions"}
           </span>
           {#if barFocused && cycle}
-            <span class="truncate text-app-text">
+            <span class="min-w-0 truncate text-app-text">
               ({cycle.index + 1}/{cycle.items.length})
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">← ↑ ↓ →</kbd>
               {#if isMac}
@@ -880,31 +913,31 @@
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Esc</kbd> editor
             </span>
           {:else if cycle && !barFocused}
-            <span class="truncate">
+            <span class="min-w-0 truncate">
               Completed — press
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> again to browse bar with arrows, or
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Enter</kbd> to keep
             </span>
           {:else if displayedSuggestions.length > 0}
-            <span class="truncate">
+            <span class="min-w-0 truncate">
               Line: <span class="font-mono text-app-text">{tokenContext.query}</span> —
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> complete ·
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab×2</kbd> /
               <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">{jumpBarShortcut}</kbd> browse bar
             </span>
           {:else}
-            <span class="truncate text-app-muted/80">
+            <span class="min-w-0 truncate text-app-muted/80">
               Place cursor on a path/glob line or start typing to browse matching files &amp; directories
             </span>
           {/if}
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-          <span class="text-[10px] text-app-muted">{totalIndexedPaths.toLocaleString()} paths</span>
+          <span class="whitespace-nowrap text-[10px] text-app-muted">{totalIndexedPaths.toLocaleString()} paths</span>
           <button
             type="button"
             class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-            title="Hide suggestions panel ({toggleShortcut})"
+            use:tooltip={{ label: "Hide suggestions panel", shortcut: toggleShortcut, placement: "top" }}
             onclick={() => togglePanel(false)}
           >
             <IconChevronDown class="size-3.5" />
@@ -921,7 +954,7 @@
               data-pill-idx={idx}
               onpointerdown={(e) => e.preventDefault()}
               onclick={() => void pickSuggestion(item)}
-              class="inline-flex max-w-80 items-center gap-1.5 rounded border px-2 py-1 font-mono text-xs transition-colors {active && barFocused
+              class="inline-flex max-w-[min(20rem,100%)] items-center gap-1.5 rounded border px-2 py-1 font-mono text-xs transition-colors {active && barFocused
                 ? 'border-app-accent bg-app-accent/25 text-white ring-1 ring-app-accent/60'
                 : active
                   ? 'border-app-accent/70 bg-app-accent/10 text-app-text'

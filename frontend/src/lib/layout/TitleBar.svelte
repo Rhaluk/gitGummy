@@ -2,6 +2,15 @@
   import { flip } from "svelte/animate";
   import { tick } from "svelte";
   import { folderName } from "../format";
+  import { tooltip } from "../tooltip";
+  import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
+  import type { ActivityNotification, GitHubNotification } from "../notifications";
+  import NotificationsMenu from "./NotificationsMenu.svelte";
+  import IconGitHub from "~icons/codicon/github-inverted";
+  import IconLogOut from "~icons/lucide/log-out";
+  import IconExternal from "~icons/lucide/external-link";
+  import IconUserPlus from "~icons/lucide/user-plus";
+  import IconCheck from "~icons/lucide/check";
   import IconFolderOpen from "~icons/lucide/folder-open";
   import IconHistory from "~icons/lucide/history";
   import IconChevronDown from "~icons/lucide/chevron-down";
@@ -21,9 +30,30 @@
     onReorderTab,
     isMac = true,
     recentRepos = [],
+    githubStatus = null,
+    activeRepoName = "",
+    githubNotifications = [],
+    activityNotifications = [],
+    loadingNotifications = false,
+    notificationsError = "",
+    notificationsOpen = $bindable(false),
     onOpen,
     onOpenPath,
     onClearRecent,
+    onOpenGitHubAuth,
+    onSwitchGitHubAccount = () => {},
+    onRemoveGitHubAccount = () => {},
+    onSignOutGitHub,
+    onSignOutAllGitHub = () => {},
+    onOpenGitHubProfile,
+    onOpenSettings = () => {},
+    settingsShortcut = "",
+    onRefreshNotifications = () => {},
+    onOpenGitHubNotification = () => {},
+    onMarkGitHubNotificationRead = () => {},
+    onMarkAllNotificationsRead = () => {},
+    onClearActivity = () => {},
+    onMarkActivityRead = () => {},
   }: {
     tabs?: { id: number; title: string; subtitle?: string; path: string }[];
     activeId?: number;
@@ -34,9 +64,30 @@
     onReorderTab: (id: number, index: number) => void;
     isMac?: boolean;
     recentRepos?: string[];
+    githubStatus?: AccountStatus | null;
+    activeRepoName?: string;
+    githubNotifications?: GitHubNotification[];
+    activityNotifications?: ActivityNotification[];
+    loadingNotifications?: boolean;
+    notificationsError?: string;
+    notificationsOpen?: boolean;
     onOpen: () => void;
     onOpenPath: (path: string) => void;
     onClearRecent: () => void;
+    onOpenGitHubAuth: () => void;
+    onSwitchGitHubAccount?: (login: string) => void;
+    onRemoveGitHubAccount?: (login: string) => void;
+    onSignOutGitHub: () => void;
+    onSignOutAllGitHub?: () => void;
+    onOpenGitHubProfile: (login: string) => void;
+    onOpenSettings?: () => void;
+    settingsShortcut?: string;
+    onRefreshNotifications?: () => void;
+    onOpenGitHubNotification?: (item: GitHubNotification) => void;
+    onMarkGitHubNotificationRead?: (id: string) => void;
+    onMarkAllNotificationsRead?: () => void;
+    onClearActivity?: () => void;
+    onMarkActivityRead?: (id: number) => void;
   } = $props();
 
   // ---- Reordering tabs by dragging ----
@@ -131,11 +182,26 @@
 
   let menuOpen = $state(false);
   let menuContainer: HTMLDivElement | undefined = $state();
+  let accountOpen = $state(false);
+  let accountContainer: HTMLDivElement | undefined = $state();
+  let notifContainer: HTMLDivElement | undefined = $state();
+
+  const unreadCount = $derived(
+    githubNotifications.filter((n) => n.unread).length + activityNotifications.filter((a) => a.unread).length,
+  );
+  const hasUnreadError = $derived(activityNotifications.some((a) => a.unread && a.level === "error"));
+  const savedAccounts = $derived(githubStatus?.accounts ?? []);
 
   function handleWindowPointerDown(e: PointerEvent) {
     if (listOpen && listContainer && !listContainer.contains(e.target as Node)) listOpen = false;
     if (menuOpen && menuContainer && !menuContainer.contains(e.target as Node)) {
       menuOpen = false;
+    }
+    if (accountOpen && accountContainer && !accountContainer.contains(e.target as Node)) {
+      accountOpen = false;
+    }
+    if (notificationsOpen && notifContainer && !notifContainer.contains(e.target as Node)) {
+      notificationsOpen = false;
     }
   }
 
@@ -143,6 +209,8 @@
     if (e.key !== "Escape") return;
     menuOpen = false;
     listOpen = false;
+    accountOpen = false;
+    notificationsOpen = false;
   }
 
   function selectRecent(path: string) {
@@ -158,7 +226,7 @@
 >
   <button
     class="no-drag mr-1 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-    title="Open repository"
+    use:tooltip={{ label: "Open repository", shortcut: isMac ? "⌘O" : "Ctrl+O" }}
     onclick={onOpen}
   >
     <IconFolderOpen class="size-4" />
@@ -288,7 +356,7 @@
 
   <button
     class="no-drag ml-1 shrink-0 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
-    title="New tab"
+    use:tooltip={{ label: "New tab" }}
     onclick={onNewTab}
   >
     <IconPlus class="size-4" />
@@ -296,12 +364,251 @@
 
   <div class="flex-1"></div>
 
-  <div class="no-drag flex items-center gap-1 text-app-muted">
-    <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Notifications">
-      <IconBell class="size-4" />
-    </button>
-    <button class="rounded p-1.5 hover:bg-app-hover hover:text-app-text" title="Settings">
+  <div class="no-drag flex shrink-0 items-center gap-1 text-app-muted">
+    <div class="relative" bind:this={notifContainer}>
+      <button
+        type="button"
+        class="relative rounded p-1.5 transition-colors hover:bg-app-hover hover:text-app-text {notificationsOpen
+          ? 'bg-app-hover text-app-text'
+          : ''}"
+        use:tooltip={{ label: unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications" }}
+        aria-haspopup="dialog"
+        aria-expanded={notificationsOpen}
+        onclick={() => {
+          notificationsOpen = !notificationsOpen;
+          if (notificationsOpen && githubStatus?.signedIn) {
+            onRefreshNotifications();
+          }
+        }}
+      >
+        <IconBell class="size-4" />
+        {#if unreadCount > 0}
+          <span
+            class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-sans text-[9px] leading-none font-bold text-white shadow {hasUnreadError
+              ? 'bg-red-500'
+              : 'bg-app-accent'}"
+          >
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        {/if}
+      </button>
+
+      {#if notificationsOpen}
+        <NotificationsMenu
+          signedIn={!!githubStatus?.signedIn}
+          {activeRepoName}
+          githubItems={githubNotifications}
+          activityItems={activityNotifications}
+          loadingGitHub={loadingNotifications}
+          githubError={notificationsError}
+          onRefreshGitHub={onRefreshNotifications}
+          onOpenGitHubItem={(item) => {
+            notificationsOpen = false;
+            onOpenGitHubNotification(item);
+          }}
+          onMarkGitHubRead={onMarkGitHubNotificationRead}
+          onMarkAllRead={onMarkAllNotificationsRead}
+          onClearActivity={onClearActivity}
+          onMarkActivityRead={onMarkActivityRead}
+          onSignInGitHub={() => {
+            notificationsOpen = false;
+            onOpenGitHubAuth();
+          }}
+        />
+      {/if}
+    </div>
+
+    <button
+      type="button"
+      class="rounded p-1.5 hover:bg-app-hover hover:text-app-text"
+      use:tooltip={{ label: "Settings", shortcut: settingsShortcut }}
+      onclick={onOpenSettings}
+    >
       <IconSettings class="size-4" />
     </button>
+
+    {#if githubStatus?.signedIn}
+      <div class="relative ml-1" bind:this={accountContainer}>
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-app-text hover:bg-app-hover {accountOpen
+            ? 'bg-app-hover'
+            : ''}"
+          use:tooltip={{
+            label:
+              savedAccounts.length > 1
+                ? `GitHub (@${githubStatus.login} · ${savedAccounts.length} accounts)`
+                : `GitHub (@${githubStatus.login})`,
+          }}
+          aria-haspopup="menu"
+          aria-expanded={accountOpen}
+          onclick={() => (accountOpen = !accountOpen)}
+        >
+          {#if githubStatus.avatarUrl}
+            <img src={githubStatus.avatarUrl} alt={githubStatus.login} class="size-4 rounded-full" />
+          {:else}
+            <IconGitHub class="size-4" />
+          {/if}
+          <span class="max-w-28 truncate font-medium">{githubStatus.login}</span>
+          {#if savedAccounts.length > 1}
+            <span
+              class="rounded bg-app-accent/15 px-1 py-px font-mono text-[10px] leading-tight font-semibold text-app-accent"
+            >
+              {savedAccounts.length}
+            </span>
+          {/if}
+          <IconChevronDown class="size-3 text-app-muted" />
+        </button>
+
+        {#if accountOpen}
+          <div class="absolute top-full right-0 z-50 mt-1 w-64 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+            <div class="flex items-center justify-between gap-2 border-b border-app-border px-3 py-2">
+              <div class="flex min-w-0 items-center gap-2">
+                {#if githubStatus.avatarUrl}
+                  <img src={githubStatus.avatarUrl} alt={githubStatus.login} class="size-7 shrink-0 rounded-full" />
+                {:else}
+                  <div class="flex size-7 shrink-0 items-center justify-center rounded-full border border-app-border bg-app-bg">
+                    <IconGitHub class="size-4 text-app-text" />
+                  </div>
+                {/if}
+                <div class="min-w-0">
+                  {#if githubStatus.name}
+                    <div class="truncate text-xs font-semibold text-app-text">{githubStatus.name}</div>
+                  {/if}
+                  <div class="truncate font-mono text-[11px] text-app-muted">@{githubStatus.login}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="shrink-0 rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+                title="View @{githubStatus.login} on GitHub"
+                onclick={() => {
+                  accountOpen = false;
+                  onOpenGitHubProfile(githubStatus!.login);
+                }}
+              >
+                <IconExternal class="size-3.5" />
+              </button>
+            </div>
+
+            {#if savedAccounts.length > 1}
+              <div class="border-b border-app-border py-1">
+                <div class="px-3 py-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">
+                  Switch Account ({savedAccounts.length})
+                </div>
+                {#each savedAccounts as acc (acc.login)}
+                  <div
+                    class="group flex items-center gap-1 pr-1.5 {acc.active
+                      ? 'bg-app-accent/10'
+                      : 'hover:bg-app-hover'}"
+                  >
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-left text-xs"
+                      onclick={() => {
+                        accountOpen = false;
+                        if (!acc.active) onSwitchGitHubAccount(acc.login);
+                      }}
+                    >
+                      {#if acc.avatarUrl}
+                        <img src={acc.avatarUrl} alt={acc.login} class="size-5 shrink-0 rounded-full" />
+                      {:else}
+                        <IconGitHub class="size-4 shrink-0 text-app-muted" />
+                      {/if}
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate font-medium text-app-text">
+                          {acc.name || acc.login}
+                        </div>
+                        <div class="truncate font-mono text-[10px] text-app-muted">@{acc.login}</div>
+                      </div>
+                      {#if acc.active}
+                        <IconCheck class="mr-1.5 size-3.5 shrink-0 text-app-accent" />
+                      {/if}
+                    </button>
+                    {#if !acc.active}
+                      <button
+                        type="button"
+                        class="shrink-0 rounded p-1 text-app-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-app-border hover:text-red-300 focus:opacity-100"
+                        title="Remove @{acc.login}"
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          onRemoveGitHubAccount(acc.login);
+                        }}
+                      >
+                        <IconX class="size-3" />
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {:else}
+              <button
+                type="button"
+                class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-app-text hover:bg-app-hover"
+                onclick={() => {
+                  accountOpen = false;
+                  onOpenGitHubProfile(githubStatus!.login);
+                }}
+              >
+                <span>View GitHub Profile</span>
+                <IconExternal class="size-3.5 text-app-muted" />
+              </button>
+            {/if}
+
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-app-text hover:bg-app-hover"
+              onclick={() => {
+                accountOpen = false;
+                onOpenGitHubAuth();
+              }}
+            >
+              <IconUserPlus class="size-3.5 text-app-accent" />
+              <span>Add another account...</span>
+            </button>
+
+            <div class="my-1 border-t border-app-border"></div>
+
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-300 hover:bg-app-hover"
+              onclick={() => {
+                accountOpen = false;
+                onSignOutGitHub();
+              }}
+            >
+              <IconLogOut class="size-3.5 shrink-0" />
+              <span class="truncate">
+                {savedAccounts.length > 1 ? `Sign out @${githubStatus.login}` : "Sign out"}
+              </span>
+            </button>
+
+            {#if savedAccounts.length > 1}
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-app-muted hover:bg-app-hover hover:text-red-300"
+                onclick={() => {
+                  accountOpen = false;
+                  onSignOutAllGitHub();
+                }}
+              >
+                <IconLogOut class="size-3.5 shrink-0" />
+                <span>Sign out of all accounts</span>
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <button
+        type="button"
+        class="ml-1 flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:bg-app-hover"
+        title="Sign in to GitHub"
+        onclick={onOpenGitHubAuth}
+      >
+        <IconGitHub class="size-3.5" />
+        <span>Sign in</span>
+      </button>
+    {/if}
   </div>
 </header>

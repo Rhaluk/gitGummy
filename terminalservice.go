@@ -41,6 +41,7 @@ const terminalHangupGrace = 2 * time.Second
 type TerminalService struct {
 	mu       sync.Mutex
 	sessions map[string]*terminalSession
+	tokenFn  func() string
 }
 
 // Start launches the user's shell in dir as session id, replacing a running
@@ -61,7 +62,13 @@ func (t *TerminalService) Start(id, dir string, cols, rows int) error {
 	}
 	cmd := exec.Command(shell, "-l")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	env := append(os.Environ(), "TERM=xterm-256color")
+	if t.tokenFn != nil && os.Getenv("GH_TOKEN") == "" {
+		if tok := t.tokenFn(); tok != "" {
+			env = append(env, "GH_TOKEN="+tok)
+		}
+	}
+	cmd.Env = env
 
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {

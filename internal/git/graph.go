@@ -9,11 +9,11 @@ import (
 // date order (children always before their parents), as packed text: one line
 // per commit with tab-separated fields
 //
-//	hash \t parent hashes (space-separated) \t author unix time \t author name \t subject
+//	hash \t parent hashes (space-separated) \t author unix time \t author name \t author email \t subject
 //
 // The subject is last, so it may itself contain tabs. Packed text instead of
 // a struct per commit keeps large histories cheap to produce, send to the
-// frontend and parse there (about 120 bytes per commit).
+// frontend and parse there (about 140 bytes per commit).
 //
 // skip and limit page through the same ordering; limit <= 0 means no limit.
 // It uses the git CLI, not go-git, which cannot read packs that git names
@@ -26,7 +26,7 @@ func GetCommitLog(repoPath string, skip, limit int) (string, error) {
 	args := []string{
 		"-c", "log.showSignature=false",
 		"log", "--all", "--date-order", "--no-color",
-		"--format=%H%x09%P%x09%at%x09%an%x09%s",
+		"--format=%H%x09%P%x09%at%x09%an%x09%ae%x09%s",
 	}
 	if skip > 0 {
 		args = append(args, "--skip="+strconv.Itoa(skip))

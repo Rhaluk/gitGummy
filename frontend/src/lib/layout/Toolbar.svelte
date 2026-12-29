@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Component } from "svelte";
   import type { Ref, RepoConfigFile, Worktree } from "../../../bindings/gitgummy/internal/git/models";
+  import { tooltip } from "../tooltip";
   import BranchMenu from "./BranchMenu.svelte";
   import IconFileCog from "~icons/lucide/file-cog";
   import IconCheck from "~icons/lucide/check";
@@ -15,6 +16,7 @@
   import IconStash from "~icons/lucide/archive";
   import IconPop from "~icons/lucide/archive-restore";
   import IconTerminal from "~icons/lucide/square-terminal";
+  import IconPackage from "~icons/lucide/package";
   import IconSearch from "~icons/lucide/search";
 
   let {
@@ -43,6 +45,9 @@
     onSwitchBranch,
     onOpenBranchTab,
     onOpenConfigFile,
+    onReleases = () => {},
+    terminalShortcut = "",
+    searchShortcut = "",
   }: {
     repoName: string;
     branch: string;
@@ -70,6 +75,9 @@
     onSwitchBranch: (name: string, remote: boolean) => void;
     onOpenBranchTab: (name: string, remote: boolean) => void;
     onOpenConfigFile: (name: string) => void;
+    onReleases?: () => void;
+    terminalShortcut?: string;
+    searchShortcut?: string;
   } = $props();
 
   let switchGroupEl: HTMLDivElement | undefined = $state();
@@ -94,7 +102,7 @@
     if (await onBranch(name, branchCheckout)) openMenu = null;
   }
 
-  type Action = { label: string; icon: Component; disabled?: boolean; title?: string; onclick?: () => void };
+  type Action = { label: string; icon: Component; disabled?: boolean; title?: string; shortcut?: string; onclick?: () => void };
 
   let openMenu = $state<"pull" | "push" | "branch" | "switch" | "files" | null>(null);
   let pullGroupEl: HTMLDivElement | undefined = $state();
@@ -128,7 +136,7 @@
 {#snippet actionButton(a: Action)}
   <button
     disabled={a.disabled}
-    title={a.title}
+    use:tooltip={a.title || a.shortcut ? { label: a.title || a.label, shortcut: a.shortcut } : null}
     onclick={a.onclick}
     class="flex w-14 flex-col items-center gap-1 rounded py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
   >
@@ -149,7 +157,7 @@
     <button
       disabled={!repoName || syncing}
       onclick={onRun}
-      title={selectedRemote ? `${label} (${selectedRemote})` : label}
+      use:tooltip={{ label: selectedRemote ? `${label} (${selectedRemote})` : label }}
       class="flex w-12 flex-col items-center gap-1 rounded-l py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
     >
       <span class="text-[11px] text-current opacity-80">{label}</span>
@@ -158,7 +166,7 @@
     <button
       disabled={!repoName || syncing || remotes.length === 0}
       onclick={() => (openMenu = openMenu === kind ? null : kind)}
-      title={selectedRemote ? `Remote: ${selectedRemote}` : "Select remote"}
+      use:tooltip={{ label: selectedRemote ? `Select ${label.toLowerCase()} remote (${selectedRemote})` : "Select remote" }}
       class="flex items-center rounded-r px-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:text-app-muted/40 disabled:hover:bg-transparent"
     >
       <IconChevronDown class="size-3.5" />
@@ -330,14 +338,29 @@
         </div>
       {/if}
     </div>
-    {@render actionButton({ label: "Terminal", icon: IconTerminal, disabled: !repoName, onclick: onTerminal })}
+    {@render actionButton({
+      label: "Releases",
+      icon: IconPackage,
+      disabled: !repoName,
+      title: "Create GitHub releases & upload .dmg / .exe builds",
+      onclick: onReleases,
+    })}
+    {@render actionButton({
+      label: "Terminal",
+      icon: IconTerminal,
+      disabled: !repoName,
+      title: "Toggle terminal",
+      shortcut: terminalShortcut,
+      onclick: onTerminal,
+    })}
   </div>
 
   {@render actionButton({
     label: "Search",
     icon: IconSearch,
     disabled: !repoName,
-    title: "Search commits (⌘F)",
+    title: "Search commits",
+    shortcut: searchShortcut,
     onclick: onSearch,
   })}
 </div>
