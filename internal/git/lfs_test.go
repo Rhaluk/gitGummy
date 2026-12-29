@@ -1425,6 +1425,82 @@ func TestLfsSaveGlobalConfigSkipsRepoHooks(t *testing.T) {
 	}
 }
 
+func TestLfsPatternMatches(t *testing.T) {
+	setupLfsTest(t)
+	repo := newLfsTestRepo(t)
+
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.cache.uasset\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile(.gitignore): %v", err)
+	}
+	writeLfsTestFile(t, repo, "Assets/boss.uasset", lfsTestBinary(120, 1))
+	writeLfsTestFile(t, repo, "Assets/level.umap", lfsTestBinary(80, 2))
+	writeLfsTestFile(t, repo, "Untracked/model.unity", lfsTestBinary(40, 3))
+	writeLfsTestFile(t, repo, "Textures/hero.PSD", lfsTestBinary(64, 4))
+	writeLfsTestFile(t, repo, "Assets/notes.txt", []byte("plain text"))
+	writeLfsTestFile(t, repo, "Assets/hidden.cache.uasset", lfsTestBinary(10, 5))
+
+	patterns := []string{"*.uasset", "*.umap", "*.unity", "*.psd", "*.uasset"}
+	if err := LfsTrackPatterns(repo, []string{"*.uasset", "*.umap", "*.unity", "*.psd"}); err != nil {
+		t.Fatalf("LfsTrackPatterns failed: %v", err)
+	}
+	runTestGit(t, repo, "add", ".gitattributes", "Assets/boss.uasset")
+	runTestGit(t, repo, "commit", "-m", "track boss asset with lfs")
+
+	matches, err := GetLfsPatternMatches(repo, patterns, 0)
+	if err != nil {
+		t.Fatalf("GetLfsPatternMatches failed: %v", err)
+	}
+	if len(matches.Patterns) != 4 {
+		t.Errorf("Patterns = %v, want 4 deduplicated patterns", matches.Patterns)
+	}
+	if matches.TotalFiles != 4 {
+		t.Errorf("TotalFiles = %d, want 4 (%v)", matches.TotalFiles, matches.Files)
+	}
+	wantBytes := int64(120 + 80 + 40 + 64)
+	if matches.TotalBytes != wantBytes {
+		t.Errorf("TotalBytes = %d, want %d", matches.TotalBytes, wantBytes)
+	}
+
+	byPath := make(map[string]LfsPatternMatch, len(matches.Files))
+	for _, match := range matches.Files {
+		byPath[match.Path] = match
+	}
+	if match, ok := byPath["Assets/boss.uasset"]; !ok || !match.Tracked || match.Size != 120 {
+		t.Errorf("Assets/boss.uasset = %+v (present=%v), want tracked size 120", match, ok)
+	}
+	if match, ok := byPath["Assets/level.umap"]; !ok || match.Tracked || match.Size != 80 {
+		t.Errorf("Assets/level.umap = %+v (present=%v), want untracked size 80", match, ok)
+	}
+	if match, ok := byPath["Textures/hero.PSD"]; !ok || match.Size != 64 {
+		t.Errorf("Textures/hero.PSD = %+v (present=%v), want case-insensitive match size 64", match, ok)
+	}
+	if _, ok := byPath["Assets/hidden.cache.uasset"]; ok {
+		t.Error("ignored *.cache.uasset must not be listed")
+	}
+	if _, ok := byPath["Assets/notes.txt"]; ok {
+		t.Error("notes.txt does not match any pattern and must not be listed")
+	}
+
+	limited, err := GetLfsPatternMatches(repo, patterns, 2)
+	if err != nil {
+		t.Fatalf("GetLfsPatternMatches(limit 2) failed: %v", err)
+	}
+	if len(limited.Files) != 2 {
+		t.Errorf("limited Files len = %d, want 2", len(limited.Files))
+	}
+	if limited.TotalFiles != 4 || limited.TotalBytes != wantBytes {
+		t.Errorf("limited totals = %d files/%d bytes, want 4/%d", limited.TotalFiles, limited.TotalBytes, wantBytes)
+	}
+
+	empty, err := GetLfsPatternMatches(repo, nil, 0)
+	if err != nil {
+		t.Fatalf("GetLfsPatternMatches(no patterns) failed: %v", err)
+	}
+	if len(empty.Patterns) != 0 || len(empty.Files) != 0 || empty.TotalFiles != 0 {
+		t.Errorf("empty patterns = %+v, want empty result", empty)
+	}
+}
+
 func TestLfsRepoStateInLinkedWorktree(t *testing.T) {
 	setupLfsTest(t)
 	repo := newLfsTestRepo(t)

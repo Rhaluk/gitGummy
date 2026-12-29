@@ -6,6 +6,8 @@ export type {
     FileChange,
     LfsGlobalConfig,
     LfsLargeUntrackedFile,
+    LfsPatternMatch,
+    LfsPatternMatches,
     LfsPruneResult,
     LfsRepoState,
     LfsTrackedFile,

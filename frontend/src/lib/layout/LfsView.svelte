@@ -4,6 +4,8 @@
   import type {
     LfsGlobalConfig,
     LfsLargeUntrackedFile,
+    LfsPatternMatch,
+    LfsPatternMatches,
     LfsPruneResult,
     LfsRepoState,
     LfsTrackedFile,
@@ -119,6 +121,16 @@
   let stateSeq = 0;
   // Set while an initial load or a running action blocks an activation refresh.
   let pendingRefresh = false;
+
+  // Preset previews: which repository files a tracking preset actually covers.
+  // Loaded lazily when a preset is expanded and re-read after LFS/HEAD changes.
+  type PresetPreviewData = Omit<LfsPatternMatches, "files" | "patterns"> & {
+    files: LfsPatternMatch[];
+    patterns: string[];
+  };
+  type PresetPreview = { loading: boolean; error: string; data: PresetPreviewData | null };
+  let presetPreviews = $state<Record<string, PresetPreview>>({});
+  let expandedPreset = $state<string | null>(null);
 
   const installed = $derived(lfsState?.installed ?? false);
   const effectiveVersion = $derived(lfsState?.version || globalConfig?.version || "");
@@ -394,6 +406,8 @@
     selectedPaths = [];
     newPattern = "";
     pruneResult = null;
+    presetPreviews = {};
+    expandedPreset = null;
     // Do not call disarmPrune() here: loadAll runs synchronously inside the
     // repoPath $effect, and reading pruneConfirm there would make the effect
     // re-run whenever the confirmation state changes.
@@ -496,6 +510,7 @@
     if (failure === null) {
       // Tracking/untracking rewrites .gitattributes behind the editor's back.
       if (opts.attributesChanged) onAttributesChanged?.();
+      if (opts.attributesChanged) reloadExpandedPreset();
       if (opts.dataChanged !== false) onDataChanged?.();
       onActivity?.(opts.level ?? "success", opts.successTitle ?? actionName, detail || undefined);
       return true;
@@ -596,6 +611,51 @@
       },
       { successTitle: `Added ${preset.label} patterns`, attributesChanged: true },
     );
+  }
+
+  function previewFor(id: string): PresetPreview {
+    return presetPreviews[id] ?? { loading: false, error: "", data: null };
+  }
+
+  async function loadPresetPreview(preset: LfsPreset, force = false): Promise<void> {
+    const current = presetPreviews[preset.id];
+    if (!force && (current?.loading || current?.data)) return;
+    presetPreviews = {
+      ...presetPreviews,
+      [preset.id]: { loading: true, error: "", data: current?.data ?? null },
+    };
+    try {
+      const data = await GitService.GetLfsPatternMatches(repoPath, preset.patterns, 200);
+      presetPreviews = {
+        ...presetPreviews,
+        [preset.id]: {
+          loading: false,
+          error: "",
+          data: { ...data, files: data.files ?? [], patterns: data.patterns ?? [] },
+        },
+      };
+    } catch (err) {
+      presetPreviews = {
+        ...presetPreviews,
+        [preset.id]: { loading: false, error: errorMessage(err), data: null },
+      };
+    }
+  }
+
+  async function togglePreset(preset: LfsPreset) {
+    if (expandedPreset === preset.id) {
+      expandedPreset = null;
+      return;
+    }
+    expandedPreset = preset.id;
+    await loadPresetPreview(preset);
+  }
+
+  // Files and their LFS state change with HEAD, staged patterns or a new repo,
+  // so the expanded preset is re-read whenever the app reports a revision.
+  function reloadExpandedPreset(force = true) {
+    const preset = LFS_PRESETS.find((entry) => entry.id === expandedPreset);
+    if (preset) void loadPresetPreview(preset, force);
   }
 
   async function trackLargePattern(file: LfsLargeUntrackedFile) {
@@ -845,6 +905,7 @@
       if (becameActive || revisionChanged || pendingRefresh) {
         pendingRefresh = false;
         void refreshState({ remotes: true, global: true });
+        reloadExpandedPreset();
       }
     });
   });
@@ -1341,36 +1402,137 @@
                     {#each LFS_PRESETS as preset (preset.id)}
                       {@const missing = preset.patterns.filter((p) => !trackedSet.has(p))}
                       {@const presetBusy = busy[`preset:${preset.id}`]}
-                      <button
-                        type="button"
-                        class="flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-[11px] transition-colors disabled:cursor-not-allowed {missing.length ===
-                        0
-                          ? 'border-app-border/70 bg-app-bg/30 text-app-muted'
-                          : 'border-app-border bg-app-bg text-app-text hover:border-app-accent/50 hover:bg-app-hover'}"
-                        disabled={!installed || globallyBusy || missing.length === 0}
-                        title={missing.length === 0
-                          ? `All patterns in the ${preset.label} preset are already tracked`
-                          : `Track ${missing.length} pattern${missing.length === 1 ? "" : "s"} for ${preset.label}: ${missing.join(", ")}`}
-                        onclick={() => void applyPreset(preset)}
+                      {@const preview = previewFor(preset.id)}
+                      {@const presetOpen = expandedPreset === preset.id}
+                      <div
+                        class="rounded-md border transition-colors {presetOpen
+                          ? 'border-app-accent/50 bg-app-bg'
+                          : 'border-app-border bg-app-bg/60 hover:border-app-accent/30'}"
                       >
-                        <span class="flex min-w-0 items-center gap-1.5">
-                          {#if presetBusy}
-                            <IconRefresh class="size-3 shrink-0 animate-spin text-app-accent" />
-                          {:else if missing.length === 0}
-                            <IconCheck class="size-3 shrink-0 text-emerald-400" />
-                          {:else}
-                            <IconPlus class="size-3 shrink-0 text-app-accent" />
-                          {/if}
-                          <span class="truncate font-medium">{preset.label}</span>
-                        </span>
-                        <span
-                          class="shrink-0 font-mono text-[10px] tabular-nums {missing.length === 0
-                            ? 'text-emerald-400/90'
-                            : 'text-app-muted'}"
-                        >
-                          {missing.length === 0 ? "Tracked" : `+${missing.length}`}
-                        </span>
-                      </button>
+                        <div class="flex items-center gap-1 py-0.5 pr-1 pl-0.5">
+                          <button
+                            type="button"
+                            class="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-1 text-left text-[11px] text-app-text transition-colors hover:bg-app-hover"
+                            aria-expanded={presetOpen}
+                            title={`Show the ${preset.label} extensions and the repository files they cover`}
+                            onclick={() => void togglePreset(preset)}
+                          >
+                            <IconChevronDown
+                              class="size-3 shrink-0 text-app-muted transition-transform {presetOpen
+                                ? 'rotate-180'
+                                : ''}"
+                            />
+                            <span class="truncate font-medium">{preset.label}</span>
+                            <span class="shrink-0 font-mono text-[10px] text-app-muted">
+                              {preset.patterns.length}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            class="inline-flex shrink-0 items-center gap-1 rounded border border-app-border bg-app-panel px-1.5 py-0.5 text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 {missing.length ===
+                            0
+                              ? 'text-emerald-400/90'
+                              : 'text-app-text hover:border-app-accent/50 hover:bg-app-hover'}"
+                            disabled={!installed || globallyBusy || missing.length === 0}
+                            title={missing.length === 0
+                              ? `All patterns in the ${preset.label} preset are already tracked`
+                              : `Track ${missing.length} pattern${missing.length === 1 ? "" : "s"} for ${preset.label}: ${missing.join(", ")}`}
+                            onclick={() => void applyPreset(preset)}
+                          >
+                            {#if presetBusy}
+                              <IconRefresh class="size-3 shrink-0 animate-spin text-app-accent" />
+                            {:else if missing.length === 0}
+                              <IconCheck class="size-3 shrink-0" />
+                            {:else}
+                              <IconPlus class="size-3 shrink-0 text-app-accent" />
+                            {/if}
+                            <span>{missing.length === 0 ? "Tracked" : `+${missing.length}`}</span>
+                          </button>
+                        </div>
+
+                        <div class="flex flex-wrap gap-1 px-2 pb-1.5">
+                          {#each preset.patterns as pattern (pattern)}
+                            <span
+                              class="rounded border px-1 py-px font-mono text-[10px] leading-4 {trackedSet.has(
+                                pattern,
+                              )
+                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                                : 'border-app-border bg-app-panel text-app-muted'}"
+                              title={trackedSet.has(pattern)
+                                ? `${pattern} is tracked in .gitattributes`
+                                : `${pattern} is not tracked yet`}
+                            >
+                              {pattern}
+                            </span>
+                          {/each}
+                        </div>
+
+                        {#if presetOpen}
+                          <div class="border-t border-app-border/70 px-2 py-1.5">
+                            {#if preview.loading && !preview.data}
+                              <div class="flex items-center gap-1.5 py-1 text-[10px] text-app-muted">
+                                <IconRefresh class="size-3 animate-spin text-app-accent" />
+                                <span>Scanning repository files...</span>
+                              </div>
+                            {:else if preview.error}
+                              <div class="py-1 text-[10px] text-red-300">{preview.error}</div>
+                            {:else if preview.data}
+                              <div
+                                class="flex items-center justify-between gap-2 pb-1 text-[10px] text-app-muted"
+                              >
+                                <span>
+                                  <span class="font-mono text-app-text tabular-nums">
+                                    {preview.data.totalFiles}
+                                  </span>
+                                  file{preview.data.totalFiles === 1 ? "" : "s"} in this repository
+                                </span>
+                                <span class="font-mono tabular-nums">{formatBytes(preview.data.totalBytes)}</span>
+                              </div>
+                              {#if preview.data.files.length === 0}
+                                <div
+                                  class="rounded border border-dashed border-app-border bg-app-panel/40 px-2 py-2 text-center text-[10px] leading-relaxed text-app-muted"
+                                >
+                                  No repository files match these extensions yet.
+                                </div>
+                              {:else}
+                                <div
+                                  class="max-h-44 overflow-y-auto rounded border border-app-border/70 bg-app-panel/40"
+                                >
+                                  {#each preview.data.files as file (file.path)}
+                                    <div
+                                      class="flex items-center gap-2 border-b border-app-border/40 px-1.5 py-1 last:border-0"
+                                    >
+                                      <span
+                                        class="min-w-0 flex-1 truncate font-mono text-[10px] text-app-text"
+                                        title={file.path}
+                                      >
+                                        {file.path}
+                                      </span>
+                                      {#if file.tracked}
+                                        <span
+                                          class="shrink-0 rounded bg-app-accent/15 px-1 text-[9px] font-medium text-app-accent"
+                                          title="Already stored as an LFS object"
+                                        >
+                                          LFS
+                                        </span>
+                                      {/if}
+                                      <span class="shrink-0 font-mono text-[10px] tabular-nums text-app-muted">
+                                        {formatBytes(file.size)}
+                                      </span>
+                                    </div>
+                                  {/each}
+                                </div>
+                                {#if preview.data.totalFiles > preview.data.files.length}
+                                  <div class="pt-1 text-[10px] text-app-muted">
+                                    Showing the first {preview.data.files.length} of
+                                    {preview.data.totalFiles} files.
+                                  </div>
+                                {/if}
+                              {/if}
+                            {/if}
+                          </div>
+                        {/if}
+                      </div>
                     {/each}
                   </div>
                 </div>

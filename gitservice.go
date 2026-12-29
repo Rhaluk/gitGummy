@@ -333,6 +333,12 @@ func (s *GitService) LfsPrune(repoPath string, dryRun bool) (git.LfsPruneResult,
 	return git.LfsPrune(repoPath, dryRun)
 }
 
+// GetLfsPatternMatches lists repository files matching LFS patterns, for the
+// tracking preset previews.
+func (s *GitService) GetLfsPatternMatches(repoPath string, patterns []string, limit int) (git.LfsPatternMatches, error) {
+	return git.GetLfsPatternMatches(repoPath, patterns, limit)
+}
+
 // SelectDirectory opens a native folder picker dialog and returns the selected directory path.
 func (s *GitService) SelectDirectory() (string, error) {
 	app := application.Get()

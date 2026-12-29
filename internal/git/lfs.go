@@ -42,6 +42,24 @@ type LfsLargeUntrackedFile struct {
 	Extension string `json:"extension"`
 }
 
+// LfsPatternMatch is one working-tree file covered by an LFS tracking pattern.
+type LfsPatternMatch struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+	// Tracked reports whether the file is already stored as an LFS object at HEAD.
+	Tracked bool `json:"tracked"`
+}
+
+// LfsPatternMatches describes the tracked and unignored working-tree files
+// covered by a set of patterns; the UI uses it to show what a tracking preset
+// (3D assets, game engines, ...) actually contains in this repository.
+type LfsPatternMatches struct {
+	Patterns   []string          `json:"patterns"`
+	Files      []LfsPatternMatch `json:"files"`
+	TotalFiles int               `json:"totalFiles"`
+	TotalBytes int64             `json:"totalBytes"`
+}
+
 // LfsRepoState is a snapshot of the Git LFS state of one repository.
 type LfsRepoState struct {
 	Installed        bool                    `json:"installed"`
@@ -72,6 +90,9 @@ const (
 	maxLfsConcurrentTransfers     = 16
 	minLfsPruneOffsetDays         = 0
 	maxLfsPruneOffsetDays         = 30
+
+	defaultLfsPatternMatchLimit = 200
+	maxLfsPatternMatchLimit     = 1000
 )
 
 var errGitLfsNotInstalled = errors.New("git-lfs is not installed; install it with `brew install git-lfs` or from https://git-lfs.com")
@@ -890,6 +911,111 @@ func GetLfsRepoState(repoPath string) (LfsRepoState, error) {
 	state.LargeUntracked = large
 
 	return state, nil
+}
+
+// lfsPatternMatchesBase reports whether a slash-separated basename matches an
+// LFS glob pattern such as "*.psd" or "*.usd*". Matching is case-insensitive
+// because extensions such as .PSD and .psd describe the same asset type.
+func lfsPatternMatchesBase(pattern, base string) bool {
+	if ok, err := path.Match(pattern, base); err == nil && ok {
+		return true
+	}
+	ok, err := path.Match(strings.ToLower(pattern), strings.ToLower(base))
+	return err == nil && ok
+}
+
+// GetLfsPatternMatches lists the tracked and untracked (but not ignored)
+// working-tree files covered by patterns, with their sizes and whether each one
+// is already stored as an LFS object at HEAD. limit caps the returned Files
+// slice (default 200, max 1000); TotalFiles and TotalBytes always cover every
+// match, so the UI can report the full preset size while previewing only a page.
+func GetLfsPatternMatches(repoPath string, patterns []string, limit int) (LfsPatternMatches, error) {
+	result := LfsPatternMatches{Patterns: []string{}, Files: []LfsPatternMatch{}}
+	root, err := worktreeRoot(repoPath)
+	if err != nil {
+		return result, err
+	}
+
+	cleaned := make([]string, 0, len(patterns))
+	seenPatterns := make(map[string]bool, len(patterns))
+	for _, raw := range patterns {
+		pattern := strings.TrimSpace(raw)
+		if pattern == "" {
+			continue
+		}
+		if err := validateLfsPattern(pattern); err != nil {
+			return result, err
+		}
+		if !seenPatterns[pattern] {
+			seenPatterns[pattern] = true
+			cleaned = append(cleaned, pattern)
+		}
+	}
+	if len(cleaned) == 0 {
+		return result, nil
+	}
+	result.Patterns = cleaned
+
+	if limit <= 0 {
+		limit = defaultLfsPatternMatchLimit
+	}
+	if limit > maxLfsPatternMatchLimit {
+		limit = maxLfsPatternMatchLimit
+	}
+
+	// HEAD tells whether a matched file is already an LFS object; disk state
+	// decides whether it is a full copy or a pointer.
+	lfsTracked := make(map[string]bool)
+	if gitLfsOnPath() {
+		if files, listErr := lfsListFiles(root); listErr == nil {
+			for _, file := range files {
+				lfsTracked[file.Path] = true
+			}
+		}
+	}
+
+	out, err := runGitRaw(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil {
+		return result, repoErr(root, err)
+	}
+	seenPaths := make(map[string]bool, 128)
+	for _, entry := range strings.Split(out, "\x00") {
+		if entry == "" {
+			continue
+		}
+		rel := filepath.ToSlash(entry)
+		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
+			continue
+		}
+		base := path.Base(rel)
+		matched := false
+		for _, pattern := range cleaned {
+			if lfsPatternMatchesBase(pattern, base) {
+				matched = true
+				break
+			}
+		}
+		if !matched || seenPaths[rel] {
+			continue
+		}
+		seenPaths[rel] = true
+
+		info, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		if statErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		result.TotalFiles++
+		result.TotalBytes += info.Size()
+		if len(result.Files) < limit {
+			result.Files = append(result.Files, LfsPatternMatch{
+				Path:    rel,
+				Size:    info.Size(),
+				Tracked: lfsTracked[rel],
+			})
+		}
+	}
+	sort.Slice(result.Files, func(i, j int) bool { return result.Files[i].Path < result.Files[j].Path })
+	return result, nil
 }
 
 // Repository operations -------------------------------------------------------

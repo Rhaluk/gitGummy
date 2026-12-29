@@ -124,6 +124,14 @@ export function GetLfsGlobalConfig(): $CancellablePromise<git$0.LfsGlobalConfig>
 }
 
 /**
+ * GetLfsPatternMatches lists repository files matching LFS patterns, for the
+ * tracking preset previews.
+ */
+export function GetLfsPatternMatches(repoPath: string, patterns: string[] | null, limit: number): $CancellablePromise<git$0.LfsPatternMatches> {
+    return $Call.ByID(1902623093, repoPath, patterns, limit);
+}
+
+/**
  * GetLfsRepoState returns the Git LFS state of the repository at repoPath.
  */
 export function GetLfsRepoState(repoPath: string): $CancellablePromise<git$0.LfsRepoState> {

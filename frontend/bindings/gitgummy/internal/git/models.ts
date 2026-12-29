@@ -51,6 +51,31 @@ export interface LfsLargeUntrackedFile {
 }
 
 /**
+ * LfsPatternMatch is one working-tree file covered by an LFS tracking pattern.
+ */
+export interface LfsPatternMatch {
+    "path": string;
+    "size": number;
+
+    /**
+     * Tracked reports whether the file is already stored as an LFS object at HEAD.
+     */
+    "tracked": boolean;
+}
+
+/**
+ * LfsPatternMatches describes the tracked and unignored working-tree files
+ * covered by a set of patterns; the UI uses it to show what a tracking preset
+ * (3D assets, game engines, ...) actually contains in this repository.
+ */
+export interface LfsPatternMatches {
+    "patterns": string[] | null;
+    "files": LfsPatternMatch[] | null;
+    "totalFiles": number;
+    "totalBytes": number;
+}
+
+/**
  * LfsPruneResult reports what `git lfs prune` said.
  */
 export interface LfsPruneResult {
