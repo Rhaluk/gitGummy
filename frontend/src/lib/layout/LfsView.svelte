@@ -110,6 +110,7 @@
   type PresetPreview = { loading: boolean; error: string; data: PresetPreviewData | null };
   let presetPreviews = $state<Record<string, PresetPreview>>({});
   let expandedPreset = $state<string | null>(null);
+  let previewSeq: Record<string, number> = {};
 
   const installed = $derived(lfsState?.installed ?? false);
   const effectiveVersion = $derived(lfsState?.version || globalConfig?.version || "");
@@ -398,6 +399,7 @@
     newPattern = "";
     pruneResult = null;
     presetPreviews = {};
+    previewSeq = {};
     expandedPreset = null;
     // Do not call disarmPrune() here: loadAll runs synchronously inside the
     // repoPath $effect, and reading pruneConfirm there would make the effect
@@ -587,6 +589,23 @@
     );
   }
 
+  async function togglePresetPattern(pattern: string) {
+    if (trackedSet.has(pattern)) {
+      await untrackPattern(pattern);
+      return;
+    }
+    await run(
+      `track:${pattern}`,
+      `Tracking ${pattern}...`,
+      `Track ${pattern}`,
+      async () => {
+        await GitService.LfsTrackPatterns(repoPath, [pattern]);
+        return `Added ${pattern} to .gitattributes. Stage and commit matching files so they are stored as LFS objects.`;
+      },
+      { successTitle: `Now tracking ${pattern}`, attributesChanged: true },
+    );
+  }
+
   async function applyPreset(preset: LfsPreset) {
     const missing = preset.patterns.filter((p) => !trackedSet.has(p));
     if (missing.length === 0) return;
@@ -611,12 +630,16 @@
   async function loadPresetPreview(preset: LfsPreset, force = false): Promise<void> {
     const current = presetPreviews[preset.id];
     if (!force && (current?.loading || current?.data)) return;
+    const targetPath = repoPath;
+    const loadAtStart = loadSeq;
+    const reqSeq = (previewSeq[preset.id] = (previewSeq[preset.id] ?? 0) + 1);
     presetPreviews = {
       ...presetPreviews,
       [preset.id]: { loading: true, error: "", data: current?.data ?? null },
     };
     try {
-      const data = await GitService.GetLfsPatternMatches(repoPath, preset.patterns, 200);
+      const data = await GitService.GetLfsPatternMatches(targetPath, preset.patterns, 200);
+      if (targetPath !== repoPath || loadAtStart !== loadSeq || previewSeq[preset.id] !== reqSeq) return;
       presetPreviews = {
         ...presetPreviews,
         [preset.id]: {
@@ -626,6 +649,7 @@
         },
       };
     } catch (err) {
+      if (targetPath !== repoPath || loadAtStart !== loadSeq || previewSeq[preset.id] !== reqSeq) return;
       presetPreviews = {
         ...presetPreviews,
         [preset.id]: { loading: false, error: errorMessage(err), data: null },
@@ -1462,18 +1486,29 @@
 
                         <div class="flex flex-wrap gap-1 px-2 pb-1.5">
                           {#each preset.patterns as pattern (pattern)}
-                            <span
-                              class="rounded border px-1 py-px font-mono text-[10px] leading-4 {trackedSet.has(
-                                pattern,
-                              )
-                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                                : 'border-app-border bg-app-panel text-app-muted'}"
-                              title={trackedSet.has(pattern)
-                                ? `${pattern} is tracked in .gitattributes`
-                                : `${pattern} is not tracked yet`}
+                            {@const isTracked = trackedSet.has(pattern)}
+                            {@const chipBusy = busy[`track:${pattern}`] || busy[`untrack:${pattern}`]}
+                            <button
+                              type="button"
+                              aria-pressed={isTracked}
+                              disabled={!installed || globallyBusy}
+                              class="inline-flex items-center gap-1 rounded border px-1.5 py-px font-mono text-[10px] leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50 {isTracked
+                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-red-500/40 hover:bg-red-950/30 hover:text-red-200'
+                                : 'border-app-border bg-app-panel text-app-muted hover:border-app-accent/60 hover:bg-app-hover hover:text-app-text'}"
+                              title={isTracked
+                                ? `${pattern} is tracked — click to stop tracking`
+                                : `Click to track ${pattern} with Git LFS`}
+                              onclick={() => void togglePresetPattern(pattern)}
                             >
-                              {pattern}
-                            </span>
+                              {#if chipBusy}
+                                <IconRefresh class="size-2.5 shrink-0 animate-spin" />
+                              {:else if isTracked}
+                                <IconCheck class="size-2.5 shrink-0" />
+                              {:else}
+                                <IconPlus class="size-2.5 shrink-0 opacity-60" />
+                              {/if}
+                              <span>{pattern}</span>
+                            </button>
                           {/each}
                         </div>
 

@@ -1432,31 +1432,40 @@ func TestLfsPatternMatches(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.cache.uasset\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(.gitignore): %v", err)
 	}
-	writeLfsTestFile(t, repo, "Assets/boss.uasset", lfsTestBinary(120, 1))
+	bossBytes := lfsTestBinary(4096, 1) // > 130 B pointer size so offload size check is meaningful
+	writeLfsTestFile(t, repo, "Assets/boss.uasset", bossBytes)
 	writeLfsTestFile(t, repo, "Assets/level.umap", lfsTestBinary(80, 2))
-	writeLfsTestFile(t, repo, "Untracked/model.unity", lfsTestBinary(40, 3))
-	writeLfsTestFile(t, repo, "Textures/hero.PSD", lfsTestBinary(64, 4))
+	writeLfsTestFile(t, repo, "AA_Untracked/first.unity", lfsTestBinary(40, 3))
+	writeLfsTestFile(t, repo, "Textures/Characters/Hero/face.PSD", lfsTestBinary(64, 4))
+	writeLfsTestFile(t, repo, "Other/ignored_folder.png", lfsTestBinary(30, 6))
+	writeLfsTestFile(t, repo, "Sprites/ui.png", lfsTestBinary(50, 7))
 	writeLfsTestFile(t, repo, "Assets/notes.txt", []byte("plain text"))
 	writeLfsTestFile(t, repo, "Assets/hidden.cache.uasset", lfsTestBinary(10, 5))
 
-	patterns := []string{"*.uasset", "*.umap", "*.unity", "*.psd", "*.uasset"}
-	if err := LfsTrackPatterns(repo, []string{"*.uasset", "*.umap", "*.unity", "*.psd"}); err != nil {
+	patterns := []string{"*.uasset", "*.umap", "*.unity", "Textures/**/*.psd", "Sprites/*.png", "*.uasset"}
+	if err := LfsTrackPatterns(repo, []string{"*.uasset", "*.umap", "*.unity", "Textures/**/*.psd", "Sprites/*.png"}); err != nil {
 		t.Fatalf("LfsTrackPatterns failed: %v", err)
 	}
 	runTestGit(t, repo, "add", ".gitattributes", "Assets/boss.uasset")
 	runTestGit(t, repo, "commit", "-m", "track boss asset with lfs")
 
+	// Offload boss.uasset to a 130 B pointer: GetLfsPatternMatches must still
+	// report its real 4096 B LFS size instead of 130 B!
+	if err := LfsOffloadFiles(repo, []string{"Assets/boss.uasset"}); err != nil {
+		t.Fatalf("LfsOffloadFiles failed: %v", err)
+	}
+
 	matches, err := GetLfsPatternMatches(repo, patterns, 0)
 	if err != nil {
 		t.Fatalf("GetLfsPatternMatches failed: %v", err)
 	}
-	if len(matches.Patterns) != 4 {
-		t.Errorf("Patterns = %v, want 4 deduplicated patterns", matches.Patterns)
+	if len(matches.Patterns) != 5 {
+		t.Errorf("Patterns = %v, want 5 deduplicated patterns", matches.Patterns)
 	}
-	if matches.TotalFiles != 4 {
-		t.Errorf("TotalFiles = %d, want 4 (%v)", matches.TotalFiles, matches.Files)
+	if matches.TotalFiles != 5 {
+		t.Errorf("TotalFiles = %d, want 5 (%v)", matches.TotalFiles, matches.Files)
 	}
-	wantBytes := int64(120 + 80 + 40 + 64)
+	wantBytes := int64(4096 + 80 + 40 + 64 + 50)
 	if matches.TotalBytes != wantBytes {
 		t.Errorf("TotalBytes = %d, want %d", matches.TotalBytes, wantBytes)
 	}
@@ -1465,14 +1474,20 @@ func TestLfsPatternMatches(t *testing.T) {
 	for _, match := range matches.Files {
 		byPath[match.Path] = match
 	}
-	if match, ok := byPath["Assets/boss.uasset"]; !ok || !match.Tracked || match.Size != 120 {
-		t.Errorf("Assets/boss.uasset = %+v (present=%v), want tracked size 120", match, ok)
+	if match, ok := byPath["Assets/boss.uasset"]; !ok || !match.Tracked || match.Size != 4096 {
+		t.Errorf("Assets/boss.uasset = %+v (present=%v), want tracked real size 4096", match, ok)
 	}
 	if match, ok := byPath["Assets/level.umap"]; !ok || match.Tracked || match.Size != 80 {
 		t.Errorf("Assets/level.umap = %+v (present=%v), want untracked size 80", match, ok)
 	}
-	if match, ok := byPath["Textures/hero.PSD"]; !ok || match.Size != 64 {
-		t.Errorf("Textures/hero.PSD = %+v (present=%v), want case-insensitive match size 64", match, ok)
+	if match, ok := byPath["Textures/Characters/Hero/face.PSD"]; !ok || match.Size != 64 {
+		t.Errorf("Textures/Characters/Hero/face.PSD = %+v (present=%v), want recursive ** match size 64", match, ok)
+	}
+	if match, ok := byPath["Sprites/ui.png"]; !ok || match.Size != 50 {
+		t.Errorf("Sprites/ui.png = %+v (present=%v), want folder-scoped match size 50", match, ok)
+	}
+	if _, ok := byPath["Other/ignored_folder.png"]; ok {
+		t.Error("Other/ignored_folder.png must not match Sprites/*.png")
 	}
 	if _, ok := byPath["Assets/hidden.cache.uasset"]; ok {
 		t.Error("ignored *.cache.uasset must not be listed")
@@ -1481,15 +1496,17 @@ func TestLfsPatternMatches(t *testing.T) {
 		t.Error("notes.txt does not match any pattern and must not be listed")
 	}
 
+	// Untracked AA_Untracked/first.unity must sort first even though git ls-files
+	// emits --others after --cached.
 	limited, err := GetLfsPatternMatches(repo, patterns, 2)
 	if err != nil {
 		t.Fatalf("GetLfsPatternMatches(limit 2) failed: %v", err)
 	}
-	if len(limited.Files) != 2 {
-		t.Errorf("limited Files len = %d, want 2", len(limited.Files))
+	if len(limited.Files) != 2 || limited.Files[0].Path != "AA_Untracked/first.unity" {
+		t.Errorf("limited Files = %+v, want AA_Untracked/first.unity first", limited.Files)
 	}
-	if limited.TotalFiles != 4 || limited.TotalBytes != wantBytes {
-		t.Errorf("limited totals = %d files/%d bytes, want 4/%d", limited.TotalFiles, limited.TotalBytes, wantBytes)
+	if limited.TotalFiles != 5 || limited.TotalBytes != wantBytes {
+		t.Errorf("limited totals = %d files/%d bytes, want 5/%d", limited.TotalFiles, limited.TotalBytes, wantBytes)
 	}
 
 	empty, err := GetLfsPatternMatches(repo, nil, 0)

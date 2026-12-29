@@ -913,15 +913,66 @@ func GetLfsRepoState(repoPath string) (LfsRepoState, error) {
 	return state, nil
 }
 
-// lfsPatternMatchesBase reports whether a slash-separated basename matches an
-// LFS glob pattern such as "*.psd" or "*.usd*". Matching is case-insensitive
-// because extensions such as .PSD and .psd describe the same asset type.
-func lfsPatternMatchesBase(pattern, base string) bool {
-	if ok, err := path.Match(pattern, base); err == nil && ok {
+// lfsGlobSegmentMatch matches a single path segment (no '/') against a glob
+// segment (supporting *, ?, and [...] character classes), case-insensitively.
+func lfsGlobSegmentMatch(patternSeg, nameSeg string) bool {
+	// Collapse "**" inside a single segment (e.g. "foo**bar") to "*" since
+	// segment boundaries were already split on '/'.
+	for strings.Contains(patternSeg, "**") {
+		patternSeg = strings.ReplaceAll(patternSeg, "**", "*")
+	}
+	if ok, err := path.Match(patternSeg, nameSeg); err == nil && ok {
 		return true
 	}
-	ok, err := path.Match(strings.ToLower(pattern), strings.ToLower(base))
+	ok, err := path.Match(strings.ToLower(patternSeg), strings.ToLower(nameSeg))
 	return err == nil && ok
+}
+
+func lfsMatchSegments(patSegs, pathSegs []string) bool {
+	for len(patSegs) > 0 {
+		if patSegs[0] == "**" {
+			// Collapse consecutive "**" segments.
+			for len(patSegs) > 1 && patSegs[1] == "**" {
+				patSegs = patSegs[1:]
+			}
+			// Trailing "**" matches everything remaining.
+			if len(patSegs) == 1 {
+				return true
+			}
+			for k := 0; k <= len(pathSegs); k++ {
+				if lfsMatchSegments(patSegs[1:], pathSegs[k:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(pathSegs) == 0 {
+			return false
+		}
+		if !lfsGlobSegmentMatch(patSegs[0], pathSegs[0]) {
+			return false
+		}
+		patSegs = patSegs[1:]
+		pathSegs = pathSegs[1:]
+	}
+	return len(pathSegs) == 0
+}
+
+// lfsPatternMatchesPath reports whether a slash-separated repository-relative
+// path matches an LFS .gitattributes pattern:
+//   - patterns without '/' (e.g. "*.psd", "*.usd*") match the basename anywhere;
+//   - patterns with '/' (e.g. "assets/*.png", "/Textures/*.tga", "Art/**/*.psd")
+//     match against the repository-relative path with "**" multi-directory support.
+func lfsPatternMatchesPath(pattern, rel string) bool {
+	anchored := strings.HasPrefix(pattern, "/")
+	cleanPat := strings.Trim(pattern, "/")
+	if cleanPat == "" {
+		return false
+	}
+	if !anchored && !strings.Contains(cleanPat, "/") {
+		return lfsGlobSegmentMatch(cleanPat, path.Base(rel))
+	}
+	return lfsMatchSegments(strings.Split(cleanPat, "/"), strings.Split(rel, "/"))
 }
 
 // GetLfsPatternMatches lists the tracked and untracked (but not ignored)
@@ -963,13 +1014,15 @@ func GetLfsPatternMatches(repoPath string, patterns []string, limit int) (LfsPat
 		limit = maxLfsPatternMatchLimit
 	}
 
-	// HEAD tells whether a matched file is already an LFS object; disk state
-	// decides whether it is a full copy or a pointer.
+	// HEAD tells whether a matched file is already an LFS object and gives its
+	// real binary size when the working tree only holds a 130-byte pointer.
 	lfsTracked := make(map[string]bool)
+	lfsTrackedSize := make(map[string]int64)
 	if gitLfsOnPath() {
 		if files, listErr := lfsListFiles(root); listErr == nil {
 			for _, file := range files {
 				lfsTracked[file.Path] = true
+				lfsTrackedSize[file.Path] = file.Size
 			}
 		}
 	}
@@ -979,6 +1032,7 @@ func GetLfsPatternMatches(repoPath string, patterns []string, limit int) (LfsPat
 		return result, repoErr(root, err)
 	}
 	seenPaths := make(map[string]bool, 128)
+	var allMatches []LfsPatternMatch
 	for _, entry := range strings.Split(out, "\x00") {
 		if entry == "" {
 			continue
@@ -987,34 +1041,50 @@ func GetLfsPatternMatches(repoPath string, patterns []string, limit int) (LfsPat
 		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
 			continue
 		}
-		base := path.Base(rel)
+		if seenPaths[rel] {
+			continue
+		}
 		matched := false
 		for _, pattern := range cleaned {
-			if lfsPatternMatchesBase(pattern, base) {
+			if lfsPatternMatchesPath(pattern, rel) {
 				matched = true
 				break
 			}
 		}
-		if !matched || seenPaths[rel] {
+		if !matched {
 			continue
 		}
 		seenPaths[rel] = true
 
-		info, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		fullPath := filepath.Join(root, filepath.FromSlash(rel))
+		info, statErr := os.Lstat(fullPath)
 		if statErr != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		result.TotalFiles++
-		result.TotalBytes += info.Size()
-		if len(result.Files) < limit {
-			result.Files = append(result.Files, LfsPatternMatch{
-				Path:    rel,
-				Size:    info.Size(),
-				Tracked: lfsTracked[rel],
-			})
+		fileSize := info.Size()
+		if isLfsPointerFile(fullPath, fileSize) {
+			if realSize, ok := lfsTrackedSize[rel]; ok && realSize > 0 {
+				fileSize = realSize
+			} else if data, readErr := os.ReadFile(fullPath); readErr == nil {
+				if ptr, ok := parseLfsPointer(data); ok {
+					fileSize = ptr.Size
+				}
+			}
 		}
+		result.TotalFiles++
+		result.TotalBytes += fileSize
+		allMatches = append(allMatches, LfsPatternMatch{
+			Path:    rel,
+			Size:    fileSize,
+			Tracked: lfsTracked[rel],
+		})
 	}
-	sort.Slice(result.Files, func(i, j int) bool { return result.Files[i].Path < result.Files[j].Path })
+	sort.Slice(allMatches, func(i, j int) bool { return allMatches[i].Path < allMatches[j].Path })
+	if len(allMatches) > limit {
+		result.Files = allMatches[:limit]
+	} else if len(allMatches) > 0 {
+		result.Files = allMatches
+	}
 	return result, nil
 }
 

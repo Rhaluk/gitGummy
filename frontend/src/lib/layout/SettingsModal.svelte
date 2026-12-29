@@ -190,6 +190,11 @@
       presetError = `"${invalid}" is not a valid pattern. Use a glob like *.fbx (no spaces, must not start with -).`;
       return;
     }
+    const bareDotExt = patterns.find((pattern) => /^\.[a-zA-Z0-9]+$/.test(pattern));
+    if (bareDotExt) {
+      presetError = `"${bareDotExt}" only matches a hidden file named "${bareDotExt}". Use "*${bareDotExt}" to track all ${bareDotExt} files.`;
+      return;
+    }
     if (patterns.length > MAX_PRESET_PATTERNS) {
       presetError = `A preset can hold at most ${MAX_PRESET_PATTERNS} patterns.`;
       return;
@@ -326,6 +331,11 @@
 
     if (e.key === "Escape") {
       e.preventDefault();
+      if (editingPresetId !== null) {
+        e.stopPropagation();
+        cancelPresetEdit();
+        return;
+      }
       onClose();
     }
   }
