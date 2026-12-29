@@ -215,16 +215,15 @@ func SaveLfsGlobalConfig(cfg LfsGlobalConfig) error {
 		return errGitLfsNotInstalled
 	}
 
-	// Run `git lfs install` from a directory outside any repository so it only
-	// updates the global filters and never installs hooks into an unrelated
-	// repository (e.g. the backend's working directory). git-lfs detects its
+	// --skip-repo keeps this strictly global: even when the process happens to
+	// run inside a repository, no hooks are written there. git-lfs detects its
 	// own --skip-smudge filters and switches back to normal smudging when the
 	// flag is omitted.
-	args := []string{"lfs", "install"}
+	args := []string{"lfs", "install", "--skip-repo"}
 	if cfg.SkipSmudge {
 		args = append(args, "--skip-smudge")
 	}
-	if _, err := runGitCommand(os.TempDir(), args...); err != nil {
+	if _, err := runGitCommand("", args...); err != nil {
 		return err
 	}
 	if cfg.ConcurrentTransfers > 0 {
@@ -289,12 +288,26 @@ func lfsHooksInitialized(root string) bool {
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return false
 	}
+	// A pre-push hook only counts when it actually runs git-lfs. Husky,
+	// pre-commit, or other hook managers leave a non-empty script that must not
+	// be mistaken for an initialized LFS repository.
+	data, readErr := os.ReadFile(hookPath)
+	if readErr != nil || !hookInvokesLfs(data) {
+		return false
+	}
 	// A local filter config is what `git lfs install --local` writes; fall back
 	// to the effective config which also covers a global `git lfs install`.
 	if strings.Contains(gitConfigValue(root, "--local", "filter.lfs.clean"), "git-lfs") {
 		return true
 	}
 	return strings.Contains(gitConfigValue(root, "", "filter.lfs.clean"), "git-lfs")
+}
+
+// hookInvokesLfs reports whether a hook script runs git-lfs, either through the
+// `git lfs` subcommand or the `git-lfs` binary.
+func hookInvokesLfs(data []byte) bool {
+	content := string(data)
+	return strings.Contains(content, "git-lfs") || strings.Contains(content, "git lfs")
 }
 
 // readLfsPatterns parses the repository root .gitattributes and returns the
@@ -897,6 +910,12 @@ func LfsInitRepo(repoPath string, skipSmudge bool) error {
 		args = append(args, "--skip-smudge")
 	}
 	if _, err := runGit(root, args...); err != nil {
+		// Husky/pre-commit users already own .git/hooks/pre-push; git-lfs
+		// refuses to overwrite it and prints merge instructions. Surface that
+		// as an actionable error instead of a bare command failure.
+		if strings.Contains(err.Error(), "Hook already exists") {
+			return fmt.Errorf("cannot install Git LFS hooks: a pre-push hook already exists (for example from Husky or pre-commit). Merge it with `git lfs update --manual`, or replace it with `git lfs update --force`, then retry: %w", err)
+		}
 		return repoErr(root, err)
 	}
 	return nil

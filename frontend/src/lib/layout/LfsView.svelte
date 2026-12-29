@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type {
     LfsGlobalConfig,
@@ -32,6 +32,7 @@
   type RunOptions = {
     refresh?: boolean;
     dataChanged?: boolean;
+    attributesChanged?: boolean;
     level?: "success" | "info";
     successTitle?: string;
   };
@@ -73,17 +74,23 @@
   let {
     repoPath,
     isMac = true,
+    active = true,
+    revision = 0,
     onClose,
     onOpenGitattributes,
     onOpenSettings,
+    onAttributesChanged,
     onDataChanged,
     onActivity,
   }: {
     repoPath: string;
     isMac?: boolean;
+    active?: boolean;
+    revision?: number;
     onClose: () => void;
     onOpenGitattributes: () => void;
     onOpenSettings: () => void;
+    onAttributesChanged?: () => void;
     onDataChanged?: () => void;
     onActivity?: (level: "success" | "error" | "info", title: string, detail?: string) => void;
   } = $props();
@@ -105,10 +112,13 @@
   let pruneConfirm = $state(false);
   let selectAllEl = $state<HTMLInputElement | null>(null);
   let cleanButtonEl = $state<HTMLButtonElement | null>(null);
+  let sectionEl = $state<HTMLElement | null>(null);
   let pruneConfirmTimer: ReturnType<typeof setTimeout> | undefined;
 
   let loadSeq = 0;
   let stateSeq = 0;
+  // Set while an initial load or a running action blocks an activation refresh.
+  let pendingRefresh = false;
 
   const installed = $derived(lfsState?.installed ?? false);
   const effectiveVersion = $derived(lfsState?.version || globalConfig?.version || "");
@@ -413,7 +423,13 @@
         onActivity?.("error", "Could not load Git LFS state", loadError);
       }
     } finally {
-      if (seq === loadSeq) loading = false;
+      if (seq === loadSeq) {
+        loading = false;
+        if (pendingRefresh) {
+          pendingRefresh = false;
+          void refreshState({ remotes: true, global: true });
+        }
+      }
     }
   }
 
@@ -478,6 +494,8 @@
     }
     setBusy(key, "");
     if (failure === null) {
+      // Tracking/untracking rewrites .gitattributes behind the editor's back.
+      if (opts.attributesChanged) onAttributesChanged?.();
       if (opts.dataChanged !== false) onDataChanged?.();
       onActivity?.(opts.level ?? "success", opts.successTitle ?? actionName, detail || undefined);
       return true;
@@ -545,7 +563,7 @@
         await GitService.LfsTrackPatterns(repoPath, [pattern]);
         return `Added ${pattern} to .gitattributes. Stage and commit matching files so they are stored as LFS objects.`;
       },
-      { successTitle: `Now tracking ${pattern}` },
+      { successTitle: `Now tracking ${pattern}`, attributesChanged: true },
     );
     if (ok) newPattern = "";
   }
@@ -559,7 +577,7 @@
         await GitService.LfsUntrackPattern(repoPath, pattern);
         return `Removed ${pattern} from .gitattributes. Existing LFS objects are kept; new files matching this pattern will be committed directly to Git.`;
       },
-      { successTitle: `Stopped tracking ${pattern}` },
+      { successTitle: `Stopped tracking ${pattern}`, attributesChanged: true },
     );
   }
 
@@ -576,7 +594,7 @@
           ", ",
         )}. Stage and commit matching files so they are stored as LFS objects.`;
       },
-      { successTitle: `Added ${preset.label} patterns` },
+      { successTitle: `Added ${preset.label} patterns`, attributesChanged: true },
     );
   }
 
@@ -591,7 +609,7 @@
         await GitService.LfsTrackPatterns(repoPath, [pattern]);
         return `Added ${pattern} to .gitattributes. Stage and commit matching files so they are stored as LFS objects.`;
       },
-      { successTitle: `Now tracking ${pattern}` },
+      { successTitle: `Now tracking ${pattern}`, attributesChanged: true },
     );
   }
 
@@ -605,7 +623,7 @@
         await GitService.LfsTrackPatterns(repoPath, [file.path]);
         return `Added a tracking rule for ${file.path} to .gitattributes. Commit the file so it is stored as an LFS object.`;
       },
-      { successTitle: `Now tracking ${name}` },
+      { successTitle: `Now tracking ${name}`, attributesChanged: true },
     );
   }
 
@@ -755,6 +773,23 @@
 
   function onWindowKeyDown(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented) return;
+    // This screen stays mounted while hidden behind another tab; it must not
+    // close itself when Escape is meant for a different view.
+    if (!active) return;
+    // Let any surface opened on top handle Escape first. Not every overlay uses
+    // ARIA roles: menus are plain `absolute top-full` panels and the GitHub /
+    // remote-picker modals are plain `fixed inset-0` overlays.
+    if (
+      document.querySelector(
+        '[aria-modal="true"], [role="dialog"], [role="menu"], .fixed.inset-0, [class*="top-full"]',
+      )
+    ) {
+      return;
+    }
+    // Keyboard focus outside this screen means another surface owns the key
+    // (e.g. a toolbar menu trigger).
+    const focused = e.target instanceof Node ? e.target : null;
+    if (focused && focused !== document.body && sectionEl && !sectionEl.contains(focused)) return;
     if (pruneConfirm) {
       e.preventDefault();
       disarmPrune();
@@ -787,6 +822,33 @@
     void loadAll(path);
   });
 
+  // The screen remains mounted while another tab is active, so refresh when it
+  // becomes visible again or when the app reports LFS-relevant changes (commit,
+  // pull, settings save, an edited .gitattributes, ...).
+  let wasActive = false;
+  let lastRevision: number | null = null;
+  $effect(() => {
+    const isActive = active;
+    const rev = revision;
+    const isLoading = loading;
+    untrack(() => {
+      const becameActive = isActive && !wasActive;
+      wasActive = isActive;
+      const revisionChanged = lastRevision !== null && rev !== lastRevision;
+      lastRevision = rev;
+      if (!isActive) return;
+      if (!lfsState || isLoading || refreshing || anyBusy) {
+        // Remember the refresh so it runs as soon as the in-flight work ends.
+        if (becameActive || revisionChanged) pendingRefresh = true;
+        return;
+      }
+      if (becameActive || revisionChanged || pendingRefresh) {
+        pendingRefresh = false;
+        void refreshState({ remotes: true, global: true });
+      }
+    });
+  });
+
   $effect(() => {
     if (selectAllEl) selectAllEl.indeterminate = someVisibleSelected;
   });
@@ -803,6 +865,7 @@
 </script>
 
 <section
+  bind:this={sectionEl}
   class="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-app-bg text-app-text"
   aria-label="Git LFS manager"
   aria-busy={globallyBusy}

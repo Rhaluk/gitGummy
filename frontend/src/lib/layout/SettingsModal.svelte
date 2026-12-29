@@ -40,6 +40,7 @@
     onSignOutGitHub,
     onSignOutAllGitHub = () => {},
     onOpenLfs = () => {},
+    onLfsSaved = () => {},
     onClose,
   }: {
     settings: AppSettings;
@@ -54,6 +55,7 @@
     onSignOutGitHub: () => void;
     onSignOutAllGitHub?: () => void;
     onOpenLfs?: () => void;
+    onLfsSaved?: () => void;
     onClose: () => void;
   } = $props();
 
@@ -70,8 +72,8 @@
   let lfsError = $state("");
   let lfsConfig = $state<LfsGlobalConfig | null>(null);
   let lfsAutoDownload = $state(true);
-  let lfsConcurrent = $state(4);
-  let lfsPruneDays = $state(7);
+  let lfsConcurrent = $state(8);
+  let lfsPruneDays = $state(3);
   let lfsLoadSeq = 0;
 
   $effect(() => {
@@ -135,8 +137,8 @@
   function applyLfsConfig(cfg: LfsGlobalConfig) {
     lfsConfig = cfg;
     lfsAutoDownload = !cfg.skipSmudge;
-    lfsConcurrent = clampLfs(cfg.concurrentTransfers, 1, 16, 4);
-    lfsPruneDays = clampLfs(cfg.pruneOffsetDays, 0, 30, 7);
+    lfsConcurrent = clampLfs(cfg.concurrentTransfers, 1, 16, 8);
+    lfsPruneDays = clampLfs(cfg.pruneOffsetDays, 0, 30, 3);
   }
 
   async function loadLfsConfig() {
@@ -164,8 +166,8 @@
     const next: LfsGlobalConfig = {
       ...lfsConfig,
       skipSmudge: !lfsAutoDownload,
-      concurrentTransfers: clampLfs(lfsConcurrent, 1, 16, 4),
-      pruneOffsetDays: clampLfs(lfsPruneDays, 0, 30, 7),
+      concurrentTransfers: clampLfs(lfsConcurrent, 1, 16, 8),
+      pruneOffsetDays: clampLfs(lfsPruneDays, 0, 30, 3),
     };
     try {
       await GitService.SaveLfsGlobalConfig(next);
@@ -176,6 +178,8 @@
         applyLfsConfig(next);
       }
       lfsSaved = true;
+      // Keep an already-open Git LFS screen in sync with the new defaults.
+      onLfsSaved();
     } catch (err) {
       lfsError = err instanceof Error ? err.message : String(err);
     } finally {

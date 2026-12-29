@@ -112,6 +112,14 @@
   const activeDiff = $derived(diffTabs.find((t) => t.key === activeView));
   const activeConfigFile = $derived(activeView.startsWith("config:") ? activeView.slice("config:".length) : "");
 
+  // The Git LFS screen and the .gitattributes editor stay mounted (hidden) while
+  // another view is active, so a repoPath change alone cannot tell them their
+  // data went stale. These counters are passed down as props: bump them after
+  // commit/pull/actions, after the editor changes .gitattributes, and after LFS
+  // tracking changes, and the affected view re-reads on its next activation.
+  let lfsRevision = $state(0);
+  let gitattributesRevision = $state(0);
+
   function openReleases() {
     if (!repoPath) return;
     releasesOpen = true;
@@ -758,6 +766,8 @@
   async function afterCommit(push: boolean) {
     await loadGraph(repoPath);
     await refreshWork();
+    // New commits change which files are LFS-tracked (and their disk state).
+    lfsRevision += 1;
     // Uncommitted diffs are obsolete once committed.
     diffTabs = diffTabs.filter((t) => t.source.kind !== "wip");
     activeView =
@@ -830,6 +840,9 @@
       recordActivity("success", summary);
       await loadGraph(repoPath);
       void refreshWork();
+      // A pull can add or replace LFS objects, pointers and .gitattributes rules.
+      lfsRevision += 1;
+      gitattributesRevision += 1;
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
@@ -854,6 +867,10 @@
       if (summary) recordActivity("success", summary, { repo: targetRepoName });
       await loadGraph(path);
       await refreshWork();
+      // Branch switches, merges, checkouts and stashes change LFS pointers and
+      // can change .gitattributes on disk.
+      lfsRevision += 1;
+      gitattributesRevision += 1;
       return true;
     } catch (err) {
       syncNote = "";
@@ -1343,9 +1360,12 @@
             <LfsView
               {repoPath}
               {isMac}
+              active={activeView === "lfs"}
+              revision={lfsRevision}
               onClose={closeLfs}
               onOpenGitattributes={() => openConfigFile(".gitattributes")}
               onOpenSettings={() => openSettings("lfs")}
+              onAttributesChanged={() => (gitattributesRevision += 1)}
               onDataChanged={() => {
                 void refreshWork();
                 void refreshConfigFiles();
@@ -1363,11 +1383,15 @@
               {repoPath}
               {fileName}
               {isMac}
+              active={activeConfigFile === fileName}
+              revision={gitattributesRevision}
               shortcuts={settings.shortcuts}
               showInlineGhost={settings.editorShowInlineGhost}
               defaultPanelOpen={settings.editorAutoOpenSuggestions}
               onDirtyChange={(d) => (configDirty[fileName] = d)}
               onSaved={() => {
+                // Editing .gitattributes by hand changes the LFS patterns too.
+                if (fileName === ".gitattributes") lfsRevision += 1;
                 void refreshWork();
                 void refreshConfigFiles();
               }}
@@ -1485,6 +1509,7 @@
         settingsOpen = false;
         openLfs();
       }}
+      onLfsSaved={() => (lfsRevision += 1)}
       onChange={(next) => (settings = next)}
       onOpenGitHubAuth={() => (githubModalOpen = true)}
       onSwitchGitHubAccount={(login) => void switchGitHubAccount(login)}

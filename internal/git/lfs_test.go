@@ -1301,6 +1301,130 @@ func TestLfsGlobalConfigNotInstalled(t *testing.T) {
 	}
 }
 
+func TestLfsHooksInitializedRequiresLfsHook(t *testing.T) {
+	setupLfsTest(t)
+
+	repo := t.TempDir()
+	runTestGit(t, repo, "init", "-b", "main")
+	runTestGit(t, repo, "config", "user.name", "LFS Test")
+	runTestGit(t, repo, "config", "user.email", "lfs@example.com")
+
+	// Global LFS filters exist, but no repository hook does: the repository is
+	// not initialized yet.
+	if err := SaveLfsGlobalConfig(LfsGlobalConfig{SkipSmudge: false, ConcurrentTransfers: 8, PruneOffsetDays: 3}); err != nil {
+		t.Fatalf("SaveLfsGlobalConfig failed: %v", err)
+	}
+	state, err := GetLfsRepoState(repo)
+	if err != nil {
+		t.Fatalf("GetLfsRepoState failed: %v", err)
+	}
+	if state.HooksInitialized {
+		t.Error("expected HooksInitialized=false with only global filters installed")
+	}
+
+	// A non-empty hook from another hook manager (Husky, pre-commit, ...) must
+	// not be mistaken for an LFS hook even though the global filters are set.
+	hooksDir := filepath.Join(repo, ".git", "hooks")
+	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(hooks): %v", err)
+	}
+	foreignHook := []byte("#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\nnpx lint-staged\n")
+	if err := os.WriteFile(filepath.Join(hooksDir, "pre-push"), foreignHook, 0o755); err != nil {
+		t.Fatalf("WriteFile(pre-push): %v", err)
+	}
+	state, err = GetLfsRepoState(repo)
+	if err != nil {
+		t.Fatalf("GetLfsRepoState with foreign hook failed: %v", err)
+	}
+	if state.HooksInitialized {
+		t.Error("expected HooksInitialized=false for a non-LFS pre-push hook")
+	}
+
+	// git-lfs refuses to overwrite a foreign hook; LfsInitRepo must report
+	// that with actionable merge guidance rather than a bare failure.
+	initErr := LfsInitRepo(repo, false)
+	if initErr == nil {
+		t.Fatal("expected LfsInitRepo to fail while a foreign pre-push hook exists")
+	}
+	if !strings.Contains(initErr.Error(), "pre-push hook") || !strings.Contains(initErr.Error(), "git lfs update") {
+		t.Errorf("expected actionable hook-conflict error, got: %v", initErr)
+	}
+	if got, err := os.ReadFile(filepath.Join(hooksDir, "pre-push")); err != nil || !bytes.Equal(got, foreignHook) {
+		t.Errorf("failed LfsInitRepo must not modify the foreign hook (err=%v)", err)
+	}
+
+	// A hook that really runs git-lfs flips the badge on, even when it was
+	// merged manually into a hook manager script.
+	mergedHook := []byte("#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\ngit lfs pre-push \"$@\"\n")
+	if err := os.WriteFile(filepath.Join(hooksDir, "pre-push"), mergedHook, 0o755); err != nil {
+		t.Fatalf("WriteFile(merged pre-push): %v", err)
+	}
+	state, err = GetLfsRepoState(repo)
+	if err != nil {
+		t.Fatalf("GetLfsRepoState with merged hook failed: %v", err)
+	}
+	if !state.HooksInitialized {
+		t.Error("expected HooksInitialized=true for a merged hook that invokes git lfs")
+	}
+
+	// A hook that exists but does not mention git-lfs (e.g. it was overwritten
+	// by another tool) flips the badge back off.
+	if err := os.WriteFile(filepath.Join(hooksDir, "pre-push"), foreignHook, 0o755); err != nil {
+		t.Fatalf("WriteFile(foreign pre-push): %v", err)
+	}
+	state, err = GetLfsRepoState(repo)
+	if err != nil {
+		t.Fatalf("GetLfsRepoState with overwritten hook failed: %v", err)
+	}
+	if state.HooksInitialized {
+		t.Error("expected HooksInitialized=false after the pre-push hook stopped invoking git-lfs")
+	}
+}
+
+func TestLfsSaveGlobalConfigSkipsRepoHooks(t *testing.T) {
+	setupLfsTest(t)
+
+	repo := t.TempDir()
+	runTestGit(t, repo, "init", "-b", "main")
+	hooksDir := filepath.Join(repo, ".git", "hooks")
+	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(hooks): %v", err)
+	}
+	customHook := []byte("#!/usr/bin/env sh\necho custom\n")
+	customPath := filepath.Join(hooksDir, "pre-push")
+	if err := os.WriteFile(customPath, customHook, 0o755); err != nil {
+		t.Fatalf("WriteFile(custom pre-push): %v", err)
+	}
+
+	// Save from inside a repository: --skip-repo must keep it global-only.
+	t.Chdir(repo)
+	if err := SaveLfsGlobalConfig(LfsGlobalConfig{SkipSmudge: true, ConcurrentTransfers: 3, PruneOffsetDays: 1}); err != nil {
+		t.Fatalf("SaveLfsGlobalConfig failed: %v", err)
+	}
+	got, err := os.ReadFile(customPath)
+	if err != nil {
+		t.Fatalf("existing pre-push hook must be preserved: %v", err)
+	}
+	if !bytes.Equal(got, customHook) {
+		t.Errorf("SaveLfsGlobalConfig modified the repository pre-push hook: %q", got)
+	}
+	if v := globalConfigValue("filter.lfs.smudge"); !strings.Contains(v, "--skip") {
+		t.Errorf("global filter.lfs.smudge = %q, want --skip", v)
+	}
+	if v := globalConfigValue("filter.lfs.clean"); !strings.Contains(v, "git-lfs") {
+		t.Errorf("global filter.lfs.clean = %q, want git-lfs command", v)
+	}
+	if v := globalConfigValue("lfs.concurrenttransfers"); v != "3" {
+		t.Errorf("lfs.concurrenttransfers = %q, want 3", v)
+	}
+	if v := globalConfigValue("lfs.pruneoffsetdays"); v != "1" {
+		t.Errorf("lfs.pruneoffsetdays = %q, want 1", v)
+	}
+	if _, err := os.Stat(filepath.Join(hooksDir, "post-checkout")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("SaveLfsGlobalConfig must not install LFS hooks into the repository, stat err=%v", err)
+	}
+}
+
 func TestLfsRepoStateInLinkedWorktree(t *testing.T) {
 	setupLfsTest(t)
 	repo := newLfsTestRepo(t)
