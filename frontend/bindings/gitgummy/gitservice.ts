@@ -117,6 +117,28 @@ export function GetFileDiff(repoPath: string, file: string, area: string): $Canc
 }
 
 /**
+ * GetLfsGlobalConfig returns the global Git LFS installation and settings.
+ */
+export function GetLfsGlobalConfig(): $CancellablePromise<git$0.LfsGlobalConfig> {
+    return $Call.ByID(1416913951);
+}
+
+/**
+ * GetLfsPatternMatches lists repository files matching LFS patterns, for the
+ * tracking preset previews.
+ */
+export function GetLfsPatternMatches(repoPath: string, patterns: string[] | null, limit: number): $CancellablePromise<git$0.LfsPatternMatches> {
+    return $Call.ByID(1902623093, repoPath, patterns, limit);
+}
+
+/**
+ * GetLfsRepoState returns the Git LFS state of the repository at repoPath.
+ */
+export function GetLfsRepoState(repoPath: string): $CancellablePromise<git$0.LfsRepoState> {
+    return $Call.ByID(4070517771, repoPath);
+}
+
+/**
  * GetOS returns the current operating system identifier (e.g. "darwin", "windows", "linux").
  */
 export function GetOS(): $CancellablePromise<string> {
@@ -191,6 +213,55 @@ export function GetStashFiles(repoPath: string, hash: string): $CancellablePromi
  */
 export function GetWorkingStatus(repoPath: string): $CancellablePromise<git$0.WorkingStatus> {
     return $Call.ByID(1456741040, repoPath);
+}
+
+/**
+ * LfsInitRepo installs Git LFS hooks in the repository at repoPath.
+ */
+export function LfsInitRepo(repoPath: string, skipSmudge: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1314190130, repoPath, skipSmudge);
+}
+
+/**
+ * LfsOffloadFiles replaces downloaded LFS files in the working tree with pointers.
+ */
+export function LfsOffloadFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1826987320, repoPath, paths);
+}
+
+/**
+ * LfsPrune removes old and unreferenced local LFS objects.
+ */
+export function LfsPrune(repoPath: string, dryRun: boolean): $CancellablePromise<git$0.LfsPruneResult> {
+    return $Call.ByID(622231628, repoPath, dryRun);
+}
+
+/**
+ * LfsPull downloads LFS objects for the given paths (all when empty).
+ */
+export function LfsPull(repoPath: string, remote: string, includePaths: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(902650275, repoPath, remote, includePaths);
+}
+
+/**
+ * LfsPush uploads pending local LFS objects to remote.
+ */
+export function LfsPush(repoPath: string, remote: string): $CancellablePromise<string> {
+    return $Call.ByID(802131656, repoPath, remote);
+}
+
+/**
+ * LfsTrackPatterns adds LFS tracking patterns to .gitattributes.
+ */
+export function LfsTrackPatterns(repoPath: string, patterns: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(963578168, repoPath, patterns);
+}
+
+/**
+ * LfsUntrackPattern removes an LFS tracking pattern from .gitattributes.
+ */
+export function LfsUntrackPattern(repoPath: string, pattern: string): $CancellablePromise<void> {
+    return $Call.ByID(3053812412, repoPath, pattern);
 }
 
 /**
@@ -269,6 +340,13 @@ export function RemoveRemote(repoPath: string, name: string): $CancellablePromis
  */
 export function RewordCommit(repoPath: string, hash: string, message: string): $CancellablePromise<string> {
     return $Call.ByID(430096429, repoPath, hash, message);
+}
+
+/**
+ * SaveLfsGlobalConfig updates the global Git LFS settings and install state.
+ */
+export function SaveLfsGlobalConfig(cfg: git$0.LfsGlobalConfig): $CancellablePromise<void> {
+    return $Call.ByID(3717635498, cfg);
 }
 
 /**

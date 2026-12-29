@@ -20,25 +20,33 @@
   import IconPanelClose from "~icons/lucide/panel-bottom-close";
   import IconPanelOpen from "~icons/lucide/panel-bottom-open";
   import IconChevronDown from "~icons/lucide/chevron-down";
+  import IconHardDrive from "~icons/lucide/hard-drive";
+  import IconAlertTriangle from "~icons/lucide/alert-triangle";
 
   let {
     repoPath,
     fileName,
     isMac = true,
+    active = true,
+    revision = 0,
     shortcuts = DEFAULT_SHORTCUTS,
     showInlineGhost = true,
     defaultPanelOpen = true,
     onDirtyChange,
     onSaved,
+    onManageLfs,
   }: {
     repoPath: string;
     fileName: string;
     isMac?: boolean;
+    active?: boolean;
+    revision?: number;
     shortcuts?: Record<ShortcutId, ShortcutBinding>;
     showInlineGhost?: boolean;
     defaultPanelOpen?: boolean;
     onDirtyChange?: (dirty: boolean) => void;
     onSaved?: () => void;
+    onManageLfs?: () => void;
   } = $props();
 
   const saveShortcut = $derived(formatShortcut(shortcuts.editorSave, isMac));
@@ -90,6 +98,9 @@
   let saving = $state(false);
   let saveFlash = $state(false);
   let error = $state("");
+  // Set when the file changed on disk while the buffer holds unsaved edits.
+  // The buffer is never silently replaced in that case.
+  let externalChange = $state(false);
 
   let rootEl: HTMLDivElement | undefined = $state();
   let textareaEl: HTMLTextAreaElement | undefined = $state();
@@ -121,6 +132,7 @@
   async function loadAll() {
     loading = true;
     error = "";
+    externalChange = false;
     cycle = null;
     remoteSuggestions = [];
     try {
@@ -141,6 +153,41 @@
     }
   }
 
+  /**
+   * Re-read the file from disk. Called when this (always-mounted) tab becomes
+   * visible again or when another view reports that .gitattributes changed
+   * (e.g. Git LFS added a tracked pattern). Unsaved edits are never discarded
+   * silently: a conflicting external change raises a warning banner instead.
+   */
+  async function syncFromDisk(force = false): Promise<void> {
+    if (loading || saving) return;
+    try {
+      const text = (await GitService.ReadRepoConfigFile(repoPath, fileName)) ?? "";
+      if (!force) {
+        if (text === savedContent) {
+          externalChange = false;
+          return;
+        }
+        if (dirty) {
+          externalChange = true;
+          return;
+        }
+      }
+      content = text;
+      savedContent = text;
+      fileExists = true;
+      externalChange = false;
+      cycle = null;
+      cursorPos = Math.min(cursorPos, content.length);
+    } catch {
+      // Keep the current buffer on transient read errors.
+    }
+  }
+
+  function reloadFromDisk() {
+    void syncFromDisk(true);
+  }
+
   async function refreshPaths() {
     try {
       totalIndexedPaths = (await GitService.RefreshRepoSuggestions(repoPath)) ?? 0;
@@ -157,6 +204,23 @@
     void repoPath;
     void fileName;
     void loadAll();
+  });
+
+  // Re-read when the tab becomes visible again or when the app reports that
+  // .gitattributes changed outside this editor (Git LFS track/untrack/presets).
+  let wasActive = false;
+  let lastRevision: number | null = null;
+  $effect(() => {
+    const isActive = active;
+    const rev = revision;
+    untrack(() => {
+      const becameActive = isActive && !wasActive;
+      wasActive = isActive;
+      const revisionChanged = lastRevision !== null && rev !== lastRevision;
+      lastRevision = rev;
+      if (!isActive || loading) return;
+      if (becameActive || revisionChanged) void syncFromDisk();
+    });
   });
 
   const existingLines = $derived.by(() => {
@@ -688,12 +752,19 @@
 
   async function save() {
     if (saving) return;
+    // Never overwrite a copy of the file that changed on disk behind our back
+    // (e.g. Git LFS added rules): the user must Reload or keep their edits first.
+    if (externalChange) {
+      error = "File changed on disk — Reload or choose Keep mine before saving.";
+      return;
+    }
     saving = true;
     error = "";
     try {
       await GitService.WriteRepoConfigFile(repoPath, fileName, content);
       savedContent = content;
       fileExists = true;
+      externalChange = false;
       cycle = null;
       saveFlash = true;
       setTimeout(() => (saveFlash = false), 1500);
@@ -707,6 +778,14 @@
   }
 
   function revert() {
+    // Reverting means "discard my edits". When the file also changed on disk,
+    // adopt the on-disk version (instead of keeping a stale buffer that a later
+    // Save would write over the external change).
+    if (externalChange) {
+      externalChange = false;
+      void syncFromDisk(true);
+      return;
+    }
     content = savedContent;
     cycle = null;
     cursorPos = content.length;
@@ -792,6 +871,18 @@
         <span class="hidden @[500px]:inline">Refresh</span>
       </button>
 
+      {#if fileName === ".gitattributes" && onManageLfs}
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+          use:tooltip={{ label: "Manage Git LFS tracking" }}
+          onclick={() => onManageLfs?.()}
+        >
+          <IconHardDrive class="size-3.5 shrink-0" />
+          <span class="hidden @[560px]:inline">Manage Git LFS</span>
+        </button>
+      {/if}
+
       {#if dirty}
         <button
           type="button"
@@ -819,6 +910,33 @@
 
   {#if error}
     <div class="border-b border-red-900/60 bg-red-950/40 px-3 py-1.5 text-xs text-red-300">{error}</div>
+  {/if}
+
+  {#if externalChange}
+    <div
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-amber-900/60 bg-amber-950/40 px-3 py-1.5 text-xs text-amber-200"
+      role="status"
+    >
+      <IconAlertTriangle class="size-3.5 shrink-0" />
+      <span class="min-w-0 flex-1">
+        This file changed on disk (for example Git LFS added new rules). Reload so saving does not overwrite
+        those changes.
+      </span>
+      <button
+        type="button"
+        class="shrink-0 rounded border border-amber-700/70 px-2 py-0.5 font-medium hover:bg-amber-900/40"
+        onclick={reloadFromDisk}
+      >
+        Reload
+      </button>
+      <button
+        type="button"
+        class="shrink-0 rounded px-2 py-0.5 text-amber-300/80 hover:bg-amber-900/40 hover:text-amber-200"
+        onclick={() => (externalChange = false)}
+      >
+        Keep mine
+      </button>
+    </div>
   {/if}
 
   <!-- Main editor area with synchronized line numbers -->

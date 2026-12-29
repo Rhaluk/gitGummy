@@ -34,11 +34,13 @@
   import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
   import RepoFileEditor from "./lib/layout/RepoFileEditor.svelte";
   import ReleasesView from "./lib/layout/ReleasesView.svelte";
+  import LfsView from "./lib/layout/LfsView.svelte";
   import StashPanel from "./lib/layout/StashPanel.svelte";
   import IconX from "~icons/lucide/x";
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
   import IconPackage from "~icons/lucide/package";
+  import IconHardDrive from "~icons/lucide/hard-drive";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
   import GitHubAuthModal from "./lib/layout/GitHubAuthModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
@@ -105,9 +107,18 @@
   let configTabs = $state<string[]>([]);
   let configDirty = $state<Record<string, boolean>>({});
   let releasesOpen = $state(false);
-  let activeView = $state("history"); // "history", "releases", a DiffTab key, or "config:<fileName>"
+  let lfsOpen = $state(false);
+  let activeView = $state("history"); // "history", "releases", "lfs", a DiffTab key, or "config:<fileName>"
   const activeDiff = $derived(diffTabs.find((t) => t.key === activeView));
   const activeConfigFile = $derived(activeView.startsWith("config:") ? activeView.slice("config:".length) : "");
+
+  // The Git LFS screen and the .gitattributes editor stay mounted (hidden) while
+  // another view is active, so a repoPath change alone cannot tell them their
+  // data went stale. These counters are passed down as props: bump them after
+  // commit/pull/actions, after the editor changes .gitattributes, and after LFS
+  // tracking changes, and the affected view re-reads on its next activation.
+  let lfsRevision = $state(0);
+  let gitattributesRevision = $state(0);
 
   function openReleases() {
     if (!repoPath) return;
@@ -118,6 +129,20 @@
   function closeReleases() {
     releasesOpen = false;
     if (activeView === "releases") {
+      const fallbackCfg = configTabs[configTabs.length - 1];
+      activeView = fallbackCfg ? `config:${fallbackCfg}` : (diffTabs[diffTabs.length - 1]?.key ?? "history");
+    }
+  }
+
+  function openLfs() {
+    if (!repoPath) return;
+    lfsOpen = true;
+    activeView = "lfs";
+  }
+
+  function closeLfs() {
+    lfsOpen = false;
+    if (activeView === "lfs") {
       const fallbackCfg = configTabs[configTabs.length - 1];
       activeView = fallbackCfg ? `config:${fallbackCfg}` : (diffTabs[diffTabs.length - 1]?.key ?? "history");
     }
@@ -139,7 +164,7 @@
       const nextCfg = configTabs[Math.min(idx, configTabs.length - 1)];
       activeView = nextCfg
         ? `config:${nextCfg}`
-        : (diffTabs[diffTabs.length - 1]?.key ?? (releasesOpen ? "releases" : "history"));
+        : (diffTabs[diffTabs.length - 1]?.key ?? (releasesOpen ? "releases" : lfsOpen ? "lfs" : "history"));
     }
   }
 
@@ -169,7 +194,7 @@
       const fallbackCfg = configTabs[configTabs.length - 1];
       activeView =
         diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ??
-        (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : "history");
+        (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : lfsOpen ? "lfs" : "history");
     }
   }
 
@@ -506,6 +531,7 @@
         diffTabs = diffTabs.filter((t) => t.source.kind !== "stash" || alive.has(t.source.hash));
         if (
           activeView !== "releases" &&
+          activeView !== "lfs" &&
           !activeView.startsWith("config:") &&
           !diffTabs.some((t) => t.key === activeView)
         ) {
@@ -606,6 +632,7 @@
     configTabs = [];
     configDirty = {};
     releasesOpen = false;
+    lfsOpen = false;
     activeView = "history";
     commits = [];
     work = null;
@@ -693,6 +720,7 @@
     configTabs = [];
     configDirty = {};
     releasesOpen = false;
+    lfsOpen = false;
     activeView = "history";
     loading = true;
     syncNote = "";
@@ -724,7 +752,10 @@
     await loadGraph(repoPath);
     diffTabs = diffTabs.filter((t) => t.source.kind !== "commit");
     activeView =
-      activeView === "releases" || activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView)
+      activeView === "releases" ||
+      activeView === "lfs" ||
+      activeView.startsWith("config:") ||
+      diffTabs.some((t) => t.key === activeView)
         ? activeView
         : "history";
     selectedHash = newHash;
@@ -735,10 +766,15 @@
   async function afterCommit(push: boolean) {
     await loadGraph(repoPath);
     await refreshWork();
+    // New commits change which files are LFS-tracked (and their disk state).
+    lfsRevision += 1;
     // Uncommitted diffs are obsolete once committed.
     diffTabs = diffTabs.filter((t) => t.source.kind !== "wip");
     activeView =
-      activeView === "releases" || activeView.startsWith("config:") || diffTabs.some((t) => t.key === activeView)
+      activeView === "releases" ||
+      activeView === "lfs" ||
+      activeView.startsWith("config:") ||
+      diffTabs.some((t) => t.key === activeView)
         ? activeView
         : "history";
     // Show the commit that was just made.
@@ -804,6 +840,9 @@
       recordActivity("success", summary);
       await loadGraph(repoPath);
       void refreshWork();
+      // A pull can add or replace LFS objects, pointers and .gitattributes rules.
+      lfsRevision += 1;
+      gitattributesRevision += 1;
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
@@ -828,6 +867,10 @@
       if (summary) recordActivity("success", summary, { repo: targetRepoName });
       await loadGraph(path);
       await refreshWork();
+      // Branch switches, merges, checkouts and stashes change LFS pointers and
+      // can change .gitattributes on disk.
+      lfsRevision += 1;
+      gitattributesRevision += 1;
       return true;
     } catch (err) {
       syncNote = "";
@@ -1179,6 +1222,7 @@
     onOpenBranchTab={openBranchTab}
     onOpenConfigFile={openConfigFile}
     onReleases={openReleases}
+    onOpenLfs={openLfs}
     terminalShortcut={formatShortcut(settings.shortcuts.toggleTerminal, isMac)}
     searchShortcut={formatShortcut(settings.shortcuts.search, isMac)}
   />
@@ -1198,6 +1242,7 @@
       onSelectStash={selectStash}
       onOpenConfigFile={openConfigFile}
       onOpenReleases={openReleases}
+      onOpenLfs={openLfs}
       onJump={jumpTo}
       onSwitch={switchBranch}
       onOpenTab={openBranchTab}
@@ -1210,7 +1255,7 @@
       onDeleteTag={deleteTag}
     />
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {#if releasesOpen || diffTabs.length > 0 || configTabs.length > 0}
+      {#if releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0}
         <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
           <button
             class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
@@ -1231,6 +1276,21 @@
                 <span>Releases</span>
               </button>
               <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
+                <IconX class="size-3" />
+              </button>
+            </div>
+          {/if}
+          {#if lfsOpen}
+            <div
+              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'lfs'
+                ? 'bg-app-panel text-app-text'
+                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+            >
+              <button class="flex items-center gap-1.5" onclick={() => (activeView = "lfs")}>
+                <IconHardDrive class="size-3.5 shrink-0 text-app-accent" />
+                <span>Git LFS</span>
+              </button>
+              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeLfs}>
                 <IconX class="size-3" />
               </button>
             </div>
@@ -1294,6 +1354,29 @@
           {/key}
         </div>
       {/if}
+      {#if repoPath && lfsOpen}
+        <div class="min-h-0 min-w-0 flex-1 {activeView === 'lfs' ? 'flex' : 'hidden'}">
+          {#key repoPath}
+            <LfsView
+              {repoPath}
+              {isMac}
+              active={activeView === "lfs"}
+              revision={lfsRevision}
+              customPresets={settings.lfsPresets ?? []}
+              onClose={closeLfs}
+              onOpenGitattributes={() => openConfigFile(".gitattributes")}
+              onOpenSettings={() => openSettings("lfs")}
+              onAttributesChanged={() => (gitattributesRevision += 1)}
+              onDataChanged={() => {
+                void refreshWork();
+                void refreshConfigFiles();
+              }}
+              onActivity={(level: ActivityLevel, title: string, detail?: string) =>
+                recordActivity(level, title, detail ? { detail } : undefined)}
+            />
+          {/key}
+        </div>
+      {/if}
       {#if repoPath}
         {#each configTabs as fileName (`${repoPath}:${fileName}`)}
           <div class="min-h-0 min-w-0 flex-1 {activeConfigFile === fileName ? 'flex' : 'hidden'}">
@@ -1301,14 +1384,19 @@
               {repoPath}
               {fileName}
               {isMac}
+              active={activeConfigFile === fileName}
+              revision={gitattributesRevision}
               shortcuts={settings.shortcuts}
               showInlineGhost={settings.editorShowInlineGhost}
               defaultPanelOpen={settings.editorAutoOpenSuggestions}
               onDirtyChange={(d) => (configDirty[fileName] = d)}
               onSaved={() => {
+                // Editing .gitattributes by hand changes the LFS patterns too.
+                if (fileName === ".gitattributes") lfsRevision += 1;
                 void refreshWork();
                 void refreshConfigFiles();
               }}
+              onManageLfs={() => openLfs()}
             />
           </div>
         {/each}
@@ -1318,7 +1406,7 @@
           <DiffTabView {repoPath} source={activeDiff.source} {work} />
         {/key}
       {/if}
-      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' ? 'hidden' : 'flex'}">
+      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' || activeView === 'lfs' ? 'hidden' : 'flex'}">
     {#key repoPath}
     <CommitList
       bind:this={commitList}
@@ -1417,6 +1505,12 @@
       {isMac}
       initialTab={settingsTab}
       {githubStatus}
+      hasRepo={!!repoPath}
+      onOpenLfs={() => {
+        settingsOpen = false;
+        openLfs();
+      }}
+      onLfsSaved={() => (lfsRevision += 1)}
       onChange={(next) => (settings = next)}
       onOpenGitHubAuth={() => (githubModalOpen = true)}
       onSwitchGitHubAccount={(login) => void switchGitHubAccount(login)}

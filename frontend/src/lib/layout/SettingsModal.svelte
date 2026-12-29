@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, type Component } from "svelte";
+  import { GitService } from "../../../bindings/gitgummy";
   import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
+  import type { LfsGlobalConfig } from "../../../bindings/gitgummy/internal/git/models";
   import {
     captureShortcut,
     cloneDefaults,
@@ -10,6 +12,15 @@
     type AppSettings,
     type ShortcutId,
   } from "../settings";
+  import {
+    MAX_CUSTOM_PRESETS,
+    MAX_PRESET_LABEL_LENGTH,
+    MAX_PRESET_PATTERNS,
+    createPresetId,
+    isValidPresetPattern,
+    parsePresetPatterns,
+    type LfsPreset,
+  } from "../lfsPresets";
   import IconX from "~icons/lucide/x";
   import IconPalette from "~icons/lucide/palette";
   import IconKeyboard from "~icons/lucide/keyboard";
@@ -19,33 +30,44 @@
   import IconRotateCcw from "~icons/lucide/rotate-ccw";
   import IconUserPlus from "~icons/lucide/user-plus";
   import IconCheck from "~icons/lucide/check";
+  import IconPlus from "~icons/lucide/plus";
+  import IconTrash from "~icons/lucide/trash-2";
+  import IconPencil from "~icons/lucide/pencil";
   import IconGitHub from "~icons/codicon/github-inverted";
+  import IconHardDrive from "~icons/lucide/hard-drive";
+  import IconRefresh from "~icons/lucide/refresh-cw";
 
-  export type SettingsTab = "appearance" | "shortcuts" | "editor" | "terminal" | "notifications";
+  export type SettingsTab = "appearance" | "shortcuts" | "editor" | "terminal" | "notifications" | "lfs";
 
   let {
     settings,
     isMac = true,
     initialTab = "appearance",
     githubStatus = null,
+    hasRepo = false,
     onChange,
     onOpenGitHubAuth,
     onSwitchGitHubAccount = () => {},
     onRemoveGitHubAccount = () => {},
     onSignOutGitHub,
     onSignOutAllGitHub = () => {},
+    onOpenLfs = () => {},
+    onLfsSaved = () => {},
     onClose,
   }: {
     settings: AppSettings;
     isMac?: boolean;
     initialTab?: SettingsTab;
     githubStatus?: AccountStatus | null;
+    hasRepo?: boolean;
     onChange: (next: AppSettings) => void;
     onOpenGitHubAuth: () => void;
     onSwitchGitHubAccount?: (login: string) => void;
     onRemoveGitHubAccount?: (login: string) => void;
     onSignOutGitHub: () => void;
     onSignOutAllGitHub?: () => void;
+    onOpenLfs?: () => void;
+    onLfsSaved?: () => void;
     onClose: () => void;
   } = $props();
 
@@ -55,8 +77,33 @@
   let recordingId = $state<ShortcutId | null>(null);
   let shortcutError = $state("");
 
+  let lfsLoaded = $state(false);
+  let lfsLoading = $state(true);
+  let lfsSaving = $state(false);
+  let lfsSaved = $state(false);
+  let lfsError = $state("");
+  let lfsConfig = $state<LfsGlobalConfig | null>(null);
+  let lfsAutoDownload = $state(true);
+  let lfsConcurrent = $state(8);
+  let lfsPruneDays = $state(3);
+  let lfsLoadSeq = 0;
+
+  // Custom LFS presets live in AppSettings (localStorage); this inline form adds
+  // or edits one without a nested modal.
+  let editingPresetId = $state<string | null>(null);
+  let presetLabel = $state("");
+  let presetPatterns = $state("");
+  let presetError = $state("");
+  const customPresets = $derived(settings.lfsPresets ?? []);
+
   $effect(() => {
     activeTab = initialTab;
+  });
+
+  $effect(() => {
+    if (activeTab !== "lfs" || lfsLoaded) return;
+    lfsLoaded = true;
+    void loadLfsConfig();
   });
 
   const navItems: { id: SettingsTab; label: string; icon: Component }[] = [
@@ -64,6 +111,7 @@
     { id: "shortcuts", label: "Shortcuts", icon: IconKeyboard },
     { id: "editor", label: "Git Files Editor", icon: IconFileCog },
     { id: "terminal", label: "Terminal", icon: IconTerminal },
+    { id: "lfs", label: "Git LFS", icon: IconHardDrive },
     { id: "notifications", label: "Notifications & GitHub", icon: IconBell },
   ];
 
@@ -98,7 +146,147 @@
   function resetAllSettings() {
     shortcutError = "";
     recordingId = null;
-    onChange(cloneDefaults());
+    cancelPresetEdit();
+    // Custom LFS presets are user content, not a preference: keep them when
+    // resetting the remaining settings to their defaults.
+    onChange({ ...cloneDefaults(), lfsPresets: settings.lfsPresets ?? [] });
+  }
+
+  function startAddPreset() {
+    editingPresetId = "";
+    presetLabel = "";
+    presetPatterns = "";
+    presetError = "";
+  }
+
+  function startEditPreset(preset: LfsPreset) {
+    editingPresetId = preset.id;
+    presetLabel = preset.label;
+    presetPatterns = preset.patterns.join(", ");
+    presetError = "";
+  }
+
+  function cancelPresetEdit() {
+    editingPresetId = null;
+    presetLabel = "";
+    presetPatterns = "";
+    presetError = "";
+  }
+
+  function savePreset() {
+    presetError = "";
+    const label = presetLabel.trim().slice(0, MAX_PRESET_LABEL_LENGTH);
+    if (!label) {
+      presetError = "Give the preset a name.";
+      return;
+    }
+    const patterns = parsePresetPatterns(presetPatterns);
+    if (patterns.length === 0) {
+      presetError = "Add at least one pattern, for example *.glb or *.uasset.";
+      return;
+    }
+    const invalid = patterns.find((pattern) => !isValidPresetPattern(pattern));
+    if (invalid) {
+      presetError = `"${invalid}" is not a valid pattern. Use a glob like *.fbx (no spaces, must not start with -).`;
+      return;
+    }
+    const bareDotExt = patterns.find((pattern) => /^\.[a-zA-Z0-9]+$/.test(pattern));
+    if (bareDotExt) {
+      presetError = `"${bareDotExt}" only matches a hidden file named "${bareDotExt}". Use "*${bareDotExt}" to track all ${bareDotExt} files.`;
+      return;
+    }
+    if (patterns.length > MAX_PRESET_PATTERNS) {
+      presetError = `A preset can hold at most ${MAX_PRESET_PATTERNS} patterns.`;
+      return;
+    }
+    const duplicateLabel = customPresets.some(
+      (preset) =>
+        preset.id !== editingPresetId && preset.label.trim().toLowerCase() === label.toLowerCase(),
+    );
+    if (duplicateLabel) {
+      presetError = `Another preset is already named "${label}".`;
+      return;
+    }
+
+    if (editingPresetId) {
+      update({
+        lfsPresets: customPresets.map((preset) =>
+          preset.id === editingPresetId ? { ...preset, label, patterns } : preset,
+        ),
+      });
+    } else {
+      if (customPresets.length >= MAX_CUSTOM_PRESETS) {
+        presetError = `You can keep at most ${MAX_CUSTOM_PRESETS} custom presets.`;
+        return;
+      }
+      update({
+        lfsPresets: [...customPresets, { id: createPresetId(), label, patterns }],
+      });
+    }
+    cancelPresetEdit();
+  }
+
+  function removePreset(id: string) {
+    if (editingPresetId === id) cancelPresetEdit();
+    update({ lfsPresets: customPresets.filter((preset) => preset.id !== id) });
+  }
+
+  function clampLfs(value: number, min: number, max: number, fallback: number): number {
+    if (!Number.isFinite(value)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(value)));
+  }
+
+  function applyLfsConfig(cfg: LfsGlobalConfig) {
+    lfsConfig = cfg;
+    lfsAutoDownload = !cfg.skipSmudge;
+    lfsConcurrent = clampLfs(cfg.concurrentTransfers, 1, 16, 8);
+    lfsPruneDays = clampLfs(cfg.pruneOffsetDays, 0, 30, 3);
+  }
+
+  async function loadLfsConfig() {
+    const seq = ++lfsLoadSeq;
+    lfsLoading = true;
+    lfsError = "";
+    try {
+      const cfg = await GitService.GetLfsGlobalConfig();
+      if (seq !== lfsLoadSeq) return;
+      if (!cfg) throw new Error("Git LFS settings are unavailable");
+      applyLfsConfig(cfg);
+    } catch (err) {
+      if (seq !== lfsLoadSeq) return;
+      lfsError = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (seq === lfsLoadSeq) lfsLoading = false;
+    }
+  }
+
+  async function saveLfsConfig() {
+    if (!lfsConfig || lfsSaving) return;
+    lfsSaving = true;
+    lfsSaved = false;
+    lfsError = "";
+    const next: LfsGlobalConfig = {
+      ...lfsConfig,
+      skipSmudge: !lfsAutoDownload,
+      concurrentTransfers: clampLfs(lfsConcurrent, 1, 16, 8),
+      pruneOffsetDays: clampLfs(lfsPruneDays, 0, 30, 3),
+    };
+    try {
+      await GitService.SaveLfsGlobalConfig(next);
+      try {
+        const fresh = await GitService.GetLfsGlobalConfig();
+        applyLfsConfig(fresh ?? next);
+      } catch {
+        applyLfsConfig(next);
+      }
+      lfsSaved = true;
+      // Keep an already-open Git LFS screen in sync with the new defaults.
+      onLfsSaved();
+    } catch (err) {
+      lfsError = err instanceof Error ? err.message : String(err);
+    } finally {
+      lfsSaving = false;
+    }
   }
 
   function isDefaultShortcut(id: ShortcutId): boolean {
@@ -143,6 +331,11 @@
 
     if (e.key === "Escape") {
       e.preventDefault();
+      if (editingPresetId !== null) {
+        e.stopPropagation();
+        cancelPresetEdit();
+        return;
+      }
       onClose();
     }
   }
@@ -446,6 +639,368 @@
               >
                 <span class="text-app-accent">~/GitGummy</span> $ git status --short
               </div>
+            </div>
+          </div>
+        {:else if activeTab === "lfs"}
+          <div class="space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-app-text">Git LFS</h3>
+                <p class="mt-0.5 text-xs text-app-muted">
+                  Global Git LFS installation and transfer defaults. These apply to every repository on this machine.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                disabled={lfsLoading}
+                title="Reload Git LFS settings"
+                onclick={() => void loadLfsConfig()}
+              >
+                <IconRefresh class="size-3.5 {lfsLoading ? 'animate-spin' : ''}" />
+                <span>Reload</span>
+              </button>
+            </div>
+
+            {#if lfsError}
+              <div class="rounded border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+                {lfsError}
+              </div>
+            {/if}
+
+            {#if lfsLoading && !lfsConfig}
+              <div class="rounded border border-app-border bg-app-bg/50 px-3 py-6 text-center text-xs text-app-muted">
+                Loading Git LFS settings...
+              </div>
+            {:else if lfsConfig}
+              {@const installed = lfsConfig.installed}
+              {@const version = lfsConfig.version?.trim() || ""}
+              <div class="rounded border border-app-border bg-app-bg/50 p-3.5">
+                <div class="flex items-center gap-3">
+                  <div
+                    class="flex size-9 shrink-0 items-center justify-center rounded-full border border-app-border bg-app-panel {installed
+                      ? 'text-emerald-400'
+                      : 'text-app-muted'}"
+                  >
+                    <IconHardDrive class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-medium text-app-text">Git LFS</span>
+                      <span
+                        class="rounded px-1.5 py-0.5 text-[10px] font-medium {installed
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-300'}"
+                      >
+                        {installed ? "Installed" : "Not installed"}
+                      </span>
+                    </div>
+                    <div class="mt-0.5 truncate font-mono text-[11px] text-app-muted">
+                      {installed ? (version || "git-lfs") : "Git LFS is not available on your PATH"}
+                    </div>
+                  </div>
+                </div>
+                {#if !installed}
+                  <div
+                    class="mt-3 rounded border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-300"
+                  >
+                    Git LFS was not found. Install it with
+                    <code class="mx-1 rounded bg-app-bg px-1.5 py-0.5 font-mono text-app-text">brew install git-lfs</code>
+                    then reload this tab.
+                  </div>
+                {/if}
+              </div>
+
+              <div class="space-y-3">
+                <label
+                  class="flex cursor-pointer items-start justify-between gap-4 rounded border border-app-border bg-app-bg/50 px-3 py-2.5 {installed
+                    ? ''
+                    : 'opacity-50'}"
+                >
+                  <div>
+                    <div class="text-xs font-medium text-app-text">Auto-download LFS files on Pull / Checkout</div>
+                    <div class="mt-0.5 text-[11px] text-app-muted">
+                      Download LFS objects automatically instead of leaving pointer files in the working tree.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={lfsAutoDownload}
+                    disabled={!installed || lfsSaving}
+                    onchange={(e) => {
+                      lfsAutoDownload = e.currentTarget.checked;
+                      lfsSaved = false;
+                    }}
+                    class="mt-1 size-4 accent-app-accent"
+                  />
+                </label>
+
+                <div class="rounded border border-app-border bg-app-bg/50 p-3.5 {installed ? '' : 'opacity-50'}">
+                  <div class="flex items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-medium text-app-text">Concurrent Transfers</div>
+                      <div class="mt-0.5 text-[11px] text-app-muted">Parallel uploads/downloads per command (1–16).</div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button
+                        type="button"
+                        class="rounded border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
+                        disabled={!installed || lfsSaving || lfsConcurrent <= 1}
+                        onclick={() => {
+                          lfsConcurrent = Math.max(1, lfsConcurrent - 1);
+                          lfsSaved = false;
+                        }}
+                      >
+                        -
+                      </button>
+                      <span class="w-9 text-center font-mono text-xs font-medium text-app-text">{lfsConcurrent}</span>
+                      <button
+                        type="button"
+                        class="rounded border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
+                        disabled={!installed || lfsSaving || lfsConcurrent >= 16}
+                        onclick={() => {
+                          lfsConcurrent = Math.min(16, lfsConcurrent + 1);
+                          lfsSaved = false;
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min="1"
+                    max="16"
+                    step="1"
+                    value={lfsConcurrent}
+                    disabled={!installed || lfsSaving}
+                    oninput={(e) => {
+                      lfsConcurrent = Number(e.currentTarget.value);
+                      lfsSaved = false;
+                    }}
+                    class="mt-3 w-full accent-app-accent"
+                  />
+                </div>
+
+                <div class="rounded border border-app-border bg-app-bg/50 p-3.5 {installed ? '' : 'opacity-50'}">
+                  <div class="flex items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-medium text-app-text">Prune Retention Days</div>
+                      <div class="mt-0.5 text-[11px] text-app-muted">
+                        Keep recently used local LFS objects for this many days (0–30) before pruning.
+                      </div>
+                    </div>
+                    <span class="w-16 text-right font-mono text-xs font-medium text-app-text">
+                      {lfsPruneDays} {lfsPruneDays === 1 ? "day" : "days"}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="30"
+                    step="1"
+                    value={lfsPruneDays}
+                    disabled={!installed || lfsSaving}
+                    oninput={(e) => {
+                      lfsPruneDays = Number(e.currentTarget.value);
+                      lfsSaved = false;
+                    }}
+                    class="mt-3 w-full accent-app-accent"
+                  />
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2 text-[11px] text-app-muted">
+                  {#if lfsSaved}
+                    <span class="inline-flex items-center gap-1 text-emerald-400">
+                      <IconCheck class="size-3.5" /> Saved
+                    </span>
+                  {:else}
+                    <span>Saved to global git config.</span>
+                  {/if}
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded bg-app-accent px-3 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-40"
+                  disabled={!installed || lfsSaving || lfsLoading}
+                  onclick={() => void saveLfsConfig()}
+                >
+                  <IconHardDrive class="size-3.5" />
+                  <span>{lfsSaving ? "Saving..." : "Save LFS Settings"}</span>
+                </button>
+              </div>
+
+              <div class="border-t border-app-border pt-4">
+                <h3 class="text-sm font-semibold text-app-text">Repository LFS Manager</h3>
+                <p class="mt-0.5 text-xs text-app-muted">
+                  Track patterns, download or offload files, and clean up the local LFS cache for a repository.
+                </p>
+                <button
+                  type="button"
+                  class="mt-3 inline-flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-3 py-1.5 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={!hasRepo}
+                  title={hasRepo ? "Open the LFS manager for the active repository" : "Open a repository first"}
+                  onclick={() => onOpenLfs()}
+                >
+                  <IconHardDrive class="size-3.5" />
+                  <span>Open Repository LFS Manager...</span>
+                </button>
+              </div>
+            {:else}
+              <div class="rounded border border-app-border bg-app-bg/50 px-3 py-6 text-center text-xs text-app-muted">
+                Could not load Git LFS settings.
+              </div>
+            {/if}
+
+            <div class="border-t border-app-border pt-4">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h3 class="text-sm font-semibold text-app-text">Custom LFS Presets</h3>
+                  <p class="mt-0.5 text-xs text-app-muted">
+                    Your own tracking packs, shown beside the built-in presets in the Git LFS manager.
+                    Each preset is a named list of extensions such as
+                    <span class="font-mono text-app-text">*.glb, *.fbx</span>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={editingPresetId !== null || customPresets.length >= MAX_CUSTOM_PRESETS}
+                  title="Create a new LFS preset"
+                  onclick={startAddPreset}
+                >
+                  <IconPlus class="size-3.5" />
+                  <span>New Preset</span>
+                </button>
+              </div>
+
+              {#if editingPresetId !== null}
+                <form
+                  class="mt-3 space-y-2.5 rounded border border-app-border bg-app-bg/50 p-3"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    savePreset();
+                  }}
+                >
+                  <div>
+                    <label
+                      class="mb-1 block text-[11px] font-medium text-app-muted"
+                      for="lfs-preset-label"
+                    >
+                      Preset name
+                    </label>
+                    <input
+                      id="lfs-preset-label"
+                      type="text"
+                      bind:value={presetLabel}
+                      maxlength={MAX_PRESET_LABEL_LENGTH}
+                      placeholder="e.g. Unreal Source Assets"
+                      spellcheck="false"
+                      autocomplete="off"
+                      class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      class="mb-1 block text-[11px] font-medium text-app-muted"
+                      for="lfs-preset-patterns"
+                    >
+                      Patterns
+                    </label>
+                    <input
+                      id="lfs-preset-patterns"
+                      type="text"
+                      bind:value={presetPatterns}
+                      placeholder="*.fbx, *.glb, *.uasset"
+                      spellcheck="false"
+                      autocomplete="off"
+                      class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                    />
+                    <p class="mt-1 text-[10px] text-app-muted">
+                      Separate patterns with commas or spaces. Glob wildcards are supported
+                      (<span class="font-mono text-app-text">*.usd*</span>,
+                      <span class="font-mono text-app-text">*.tif*</span>).
+                    </p>
+                  </div>
+                  {#if presetError}
+                    <div class="rounded border border-red-900/60 bg-red-950/30 px-2.5 py-1.5 text-[11px] text-red-300">
+                      {presetError}
+                    </div>
+                  {/if}
+                  <div class="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      class="rounded border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+                      onclick={cancelPresetEdit}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      class="inline-flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+                    >
+                      <IconCheck class="size-3.5" />
+                      <span>{editingPresetId ? "Save Preset" : "Create Preset"}</span>
+                    </button>
+                  </div>
+                </form>
+              {/if}
+
+              {#if customPresets.length === 0}
+                {#if editingPresetId === null}
+                  <div
+                    class="mt-3 rounded border border-dashed border-app-border bg-app-bg/40 px-3 py-4 text-center text-[11px] leading-relaxed text-app-muted"
+                  >
+                    No custom presets yet. Click <span class="text-app-text">New Preset</span> to bundle your
+                    own extensions for one-click LFS tracking.
+                  </div>
+                {/if}
+              {:else}
+                <div class="mt-3 space-y-1.5">
+                  {#each customPresets as preset (preset.id)}
+                    <div
+                      class="rounded border border-app-border bg-app-bg/50 px-3 py-2"
+                      class:opacity-60={editingPresetId !== null && editingPresetId !== preset.id}
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="truncate text-xs font-medium text-app-text" title={preset.label}>
+                            {preset.label}
+                          </div>
+                          <div class="mt-0.5 font-mono text-[10px] leading-relaxed break-words text-app-muted">
+                            {preset.patterns.join(", ")}
+                          </div>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            class="rounded border border-app-border bg-app-panel px-2 py-1 text-[11px] font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={editingPresetId !== null}
+                            title="Edit this preset"
+                            onclick={() => startEditPreset(preset)}
+                          >
+                            <IconPencil class="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            class="rounded border border-app-border px-2 py-1 text-[11px] text-red-300 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={editingPresetId !== null}
+                            title="Delete this preset"
+                            onclick={() => removePreset(preset.id)}
+                          >
+                            <IconTrash class="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+                <p class="mt-2 text-[10px] text-app-muted">
+                  Custom presets are saved on this computer with your app settings. Built-in presets stay
+                  unchanged.
+                </p>
+              {/if}
             </div>
           </div>
         {:else if activeTab === "notifications"}

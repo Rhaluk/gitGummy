@@ -17,6 +17,7 @@
   import IconPop from "~icons/lucide/archive-restore";
   import IconTerminal from "~icons/lucide/square-terminal";
   import IconPackage from "~icons/lucide/package";
+  import IconHardDrive from "~icons/lucide/hard-drive";
   import IconSearch from "~icons/lucide/search";
 
   let {
@@ -46,6 +47,7 @@
     onOpenBranchTab,
     onOpenConfigFile,
     onReleases = () => {},
+    onOpenLfs = () => {},
     terminalShortcut = "",
     searchShortcut = "",
   }: {
@@ -76,6 +78,7 @@
     onOpenBranchTab: (name: string, remote: boolean) => void;
     onOpenConfigFile: (name: string) => void;
     onReleases?: () => void;
+    onOpenLfs?: () => void;
     terminalShortcut?: string;
     searchShortcut?: string;
   } = $props();
@@ -335,6 +338,19 @@
               <span class="text-[11px] text-app-muted">{cfg.description}</span>
             </button>
           {/each}
+          <div class="my-1 border-t border-app-border"></div>
+          <button
+            class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-app-hover disabled:opacity-40 disabled:hover:bg-transparent"
+            disabled={!repoPath}
+            title={repoPath ? "Track large files with Git LFS" : "Open a repository first"}
+            onclick={() => {
+              openMenu = null;
+              onOpenLfs();
+            }}
+          >
+            <IconHardDrive class="size-3.5 shrink-0 text-app-muted" />
+            <span class="flex-1 truncate font-medium text-app-text">Git LFS Manager...</span>
+          </button>
         </div>
       {/if}
     </div>

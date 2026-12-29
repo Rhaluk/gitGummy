@@ -283,6 +283,62 @@ func (s *GitService) ClearRecentRepos() []string {
 	return cleared
 }
 
+// GetLfsGlobalConfig returns the global Git LFS installation and settings.
+func (s *GitService) GetLfsGlobalConfig() (git.LfsGlobalConfig, error) {
+	return git.GetLfsGlobalConfig()
+}
+
+// SaveLfsGlobalConfig updates the global Git LFS settings and install state.
+func (s *GitService) SaveLfsGlobalConfig(cfg git.LfsGlobalConfig) error {
+	return git.SaveLfsGlobalConfig(cfg)
+}
+
+// GetLfsRepoState returns the Git LFS state of the repository at repoPath.
+func (s *GitService) GetLfsRepoState(repoPath string) (git.LfsRepoState, error) {
+	return git.GetLfsRepoState(repoPath)
+}
+
+// LfsInitRepo installs Git LFS hooks in the repository at repoPath.
+func (s *GitService) LfsInitRepo(repoPath string, skipSmudge bool) error {
+	return git.LfsInitRepo(repoPath, skipSmudge)
+}
+
+// LfsTrackPatterns adds LFS tracking patterns to .gitattributes.
+func (s *GitService) LfsTrackPatterns(repoPath string, patterns []string) error {
+	return git.LfsTrackPatterns(repoPath, patterns)
+}
+
+// LfsUntrackPattern removes an LFS tracking pattern from .gitattributes.
+func (s *GitService) LfsUntrackPattern(repoPath, pattern string) error {
+	return git.LfsUntrackPattern(repoPath, pattern)
+}
+
+// LfsPull downloads LFS objects for the given paths (all when empty).
+func (s *GitService) LfsPull(repoPath, remote string, includePaths []string) (string, error) {
+	return git.LfsPull(repoPath, remote, includePaths)
+}
+
+// LfsPush uploads pending local LFS objects to remote.
+func (s *GitService) LfsPush(repoPath, remote string) (string, error) {
+	return git.LfsPush(repoPath, remote)
+}
+
+// LfsOffloadFiles replaces downloaded LFS files in the working tree with pointers.
+func (s *GitService) LfsOffloadFiles(repoPath string, paths []string) error {
+	return git.LfsOffloadFiles(repoPath, paths)
+}
+
+// LfsPrune removes old and unreferenced local LFS objects.
+func (s *GitService) LfsPrune(repoPath string, dryRun bool) (git.LfsPruneResult, error) {
+	return git.LfsPrune(repoPath, dryRun)
+}
+
+// GetLfsPatternMatches lists repository files matching LFS patterns, for the
+// tracking preset previews.
+func (s *GitService) GetLfsPatternMatches(repoPath string, patterns []string, limit int) (git.LfsPatternMatches, error) {
+	return git.GetLfsPatternMatches(repoPath, patterns, limit)
+}
+
 // SelectDirectory opens a native folder picker dialog and returns the selected directory path.
 func (s *GitService) SelectDirectory() (string, error) {
 	app := application.Get()

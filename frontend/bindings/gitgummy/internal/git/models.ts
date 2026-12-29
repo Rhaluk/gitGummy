@@ -30,6 +30,85 @@ export interface FileChange {
 }
 
 /**
+ * LfsGlobalConfig describes the global Git LFS installation and user settings.
+ */
+export interface LfsGlobalConfig {
+    "installed": boolean;
+    "version": string;
+    "skipSmudge": boolean;
+    "concurrentTransfers": number;
+    "pruneOffsetDays": number;
+}
+
+/**
+ * LfsLargeUntrackedFile is a changed or new working-tree file that is large
+ * enough to be a problem and is not routed through Git LFS.
+ */
+export interface LfsLargeUntrackedFile {
+    "path": string;
+    "size": number;
+    "extension": string;
+}
+
+/**
+ * LfsPatternMatch is one working-tree file covered by an LFS tracking pattern.
+ */
+export interface LfsPatternMatch {
+    "path": string;
+    "size": number;
+
+    /**
+     * Tracked reports whether the file is already stored as an LFS object at HEAD.
+     */
+    "tracked": boolean;
+}
+
+/**
+ * LfsPatternMatches describes the tracked and unignored working-tree files
+ * covered by a set of patterns; the UI uses it to show what a tracking preset
+ * (3D assets, game engines, ...) actually contains in this repository.
+ */
+export interface LfsPatternMatches {
+    "patterns": string[] | null;
+    "files": LfsPatternMatch[] | null;
+    "totalFiles": number;
+    "totalBytes": number;
+}
+
+/**
+ * LfsPruneResult reports what `git lfs prune` said.
+ */
+export interface LfsPruneResult {
+    "dryRun": boolean;
+    "summary": string;
+}
+
+/**
+ * LfsRepoState is a snapshot of the Git LFS state of one repository.
+ */
+export interface LfsRepoState {
+    "installed": boolean;
+    "version": string;
+    "hooksInitialized": boolean;
+    "repoSkipSmudge": boolean;
+    "patterns": string[] | null;
+    "files": LfsTrackedFile[] | null;
+    "cacheBytes": number;
+    "cacheObjectCount": number;
+    "largeUntracked": LfsLargeUntrackedFile[] | null;
+}
+
+/**
+ * LfsTrackedFile is one file tracked by Git LFS in the current HEAD tree.
+ */
+export interface LfsTrackedFile {
+    "path": string;
+    "oid": string;
+    "size": number;
+    "downloaded": boolean;
+}
+
+/**
  * PathSuggestion is a file, directory, or glob pattern returned for editor autocomplete.
  */
 export interface PathSuggestion {

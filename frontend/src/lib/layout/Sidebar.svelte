@@ -10,6 +10,7 @@
   import IconStash from "~icons/lucide/archive";
   import IconTag from "~icons/lucide/tag";
   import IconPackage from "~icons/lucide/package";
+  import IconHardDrive from "~icons/lucide/hard-drive";
   import IconSubmodule from "~icons/codicon/repo";
   import IconSearch from "~icons/lucide/search";
   import IconBranch from "~icons/lucide/git-branch";
@@ -36,6 +37,7 @@
     onSelectStash,
     onOpenConfigFile,
     onOpenReleases = () => {},
+    onOpenLfs = () => {},
     onJump,
     onSwitch,
     onOpenTab,
@@ -62,6 +64,7 @@
     onSelectStash: (hash: string) => void;
     onOpenConfigFile: (name: string) => void;
     onOpenReleases?: () => void;
+    onOpenLfs?: () => void;
     onJump: (hash: string) => void;
     onSwitch: (name: string, remote: boolean) => void;
     onOpenTab: (name: string, remote: boolean) => void;
@@ -425,6 +428,18 @@
       </button>
     </div>
     {@render section("gitfiles", "GIT FILES", IconFileCog, configFiles.length, null, null, configFilesBody)}
+    <div class="flex items-center border-b border-app-border hover:bg-app-hover {activeView === 'lfs' ? 'bg-app-accent/15' : ''}">
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-sm font-semibold text-app-text disabled:opacity-45"
+        disabled={!repoPath}
+        onclick={onOpenLfs}
+      >
+        <span class="size-3.5 shrink-0"></span>
+        <IconHardDrive class="size-4 shrink-0 {activeView === 'lfs' ? 'text-app-accent' : 'text-app-muted'}" />
+        <span class="flex-1 truncate text-left">GIT LFS</span>
+      </button>
+    </div>
     {@render section("submodules", "SUBMODULES", IconSubmodule, 0, null, null, null)}
   </nav>
 </aside>
