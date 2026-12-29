@@ -20,6 +20,7 @@
 
   let {
     repoPath,
+    isMac = true,
     initialPath = "",
     focusSeq = 0,
     pushRemote = "",
@@ -29,6 +30,7 @@
     onActivity,
   }: {
     repoPath: string;
+    isMac?: boolean;
     /** File to pre-select once the conflict state loads or when requested from ChangesPanel. */
     initialPath?: string;
     /** Incremented each time the caller explicitly asks to focus initialPath. */
@@ -364,11 +366,19 @@
     if (resolving) return;
     const wasAlreadyResolved = resolved.has(path);
     const snapshot = detail && detail.file.path === path ? detail : null;
+    const fileInfo = snapshot?.file ?? conflictState?.files?.find((x) => x.path === path) ?? null;
+    const isDeletion =
+      fileInfo !== null && ((side === "ours" && !fileInfo.oursExists) || (side === "theirs" && !fileInfo.theirsExists));
     resolving = path;
     actionError = "";
     try {
       await GitService.ResolveConflictSide(repoPath, path, side);
-      markResolved(path, side === "ours" ? "Kept local" : "Took incoming", side, snapshot);
+      markResolved(
+        path,
+        isDeletion ? "Deleted file" : side === "ours" ? "Kept local" : "Took incoming",
+        side,
+        snapshot,
+      );
       await afterResolve(path, wasAlreadyResolved);
     } catch (err) {
       actionError = errMessage(err);
@@ -409,6 +419,36 @@
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       requestSave();
+    }
+  }
+
+  function onViewKeydown(e: KeyboardEvent) {
+    if (!detail || detail.file.isBinary || detail.tooLargeText) return;
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (mod && !e.altKey && e.code === "KeyS") {
+      e.preventDefault();
+      requestSave();
+      return;
+    }
+    if (!e.altKey || e.metaKey || e.ctrlKey || sideBySide.hunkCount === 0) return;
+    if (e.code === "ArrowUp") {
+      e.preventDefault();
+      scrollToHunk(safeHunkIndex - 1);
+    } else if (e.code === "ArrowDown") {
+      e.preventDefault();
+      scrollToHunk(safeHunkIndex + 1);
+    } else if (e.code === "Digit1") {
+      e.preventDefault();
+      chooseHunk(safeHunkIndex, "ours");
+    } else if (e.code === "Digit2") {
+      e.preventDefault();
+      chooseHunk(safeHunkIndex, "theirs");
+    } else if (e.code === "Digit3") {
+      e.preventDefault();
+      chooseHunk(safeHunkIndex, "both-ot");
+    } else if (e.code === "Backspace" || e.code === "Delete") {
+      e.preventDefault();
+      chooseHunk(safeHunkIndex, "none");
     }
   }
 
@@ -537,6 +577,8 @@
     }
   });
 </script>
+
+<svelte:window onkeydown={onViewKeydown} />
 
 <div class="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-app-bg text-app-text">
   <!-- Operation bar -->
@@ -908,27 +950,48 @@
               {/if}
 
               <div class="ml-auto flex flex-wrap items-center gap-1.5">
-                <button
-                  class="rounded border border-sky-800/60 bg-sky-950/40 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
-                  disabled={!f.oursExists}
-                  onclick={() => chooseAllHunks("ours")}
-                >
-                  Use All Local
-                </button>
-                <button
-                  class="rounded border border-purple-800/60 bg-purple-950/40 px-2 py-0.5 text-[11px] text-purple-200 hover:bg-purple-900/50 disabled:opacity-40"
-                  disabled={!f.theirsExists}
-                  onclick={() => chooseAllHunks("theirs")}
-                >
-                  Use All Incoming
-                </button>
-                <button
-                  class="rounded border border-app-border px-2 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-                  disabled={!f.oursExists || !f.theirsExists}
-                  onclick={() => chooseAllHunks("both-ot")}
-                >
-                  Keep All Both
-                </button>
+                {#if f.oursExists}
+                  <button
+                    class="rounded border border-sky-800/60 bg-sky-950/40 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
+                    onclick={() => chooseAllHunks("ours")}
+                  >
+                    {f.theirsExists ? "Use All Local" : "Keep Local File"}
+                  </button>
+                {:else}
+                  <button
+                    class="inline-flex items-center gap-1 rounded border border-red-900/60 bg-red-950/40 px-2 py-0.5 text-[11px] text-red-300 hover:bg-red-900/50 disabled:opacity-40"
+                    disabled={resolving !== null}
+                    onclick={() => void resolveSide(f.path, "ours")}
+                  >
+                    <IconTrash2 class="size-3" />
+                    Delete File (Local)
+                  </button>
+                {/if}
+                {#if f.theirsExists}
+                  <button
+                    class="rounded border border-purple-800/60 bg-purple-950/40 px-2 py-0.5 text-[11px] text-purple-200 hover:bg-purple-900/50 disabled:opacity-40"
+                    onclick={() => chooseAllHunks("theirs")}
+                  >
+                    {f.oursExists ? "Use All Incoming" : "Keep Incoming File"}
+                  </button>
+                {:else}
+                  <button
+                    class="inline-flex items-center gap-1 rounded border border-red-900/60 bg-red-950/40 px-2 py-0.5 text-[11px] text-red-300 hover:bg-red-900/50 disabled:opacity-40"
+                    disabled={resolving !== null}
+                    onclick={() => void resolveSide(f.path, "theirs")}
+                  >
+                    <IconTrash2 class="size-3" />
+                    Delete File (Incoming)
+                  </button>
+                {/if}
+                {#if f.oursExists && f.theirsExists}
+                  <button
+                    class="rounded border border-app-border px-2 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                    onclick={() => chooseAllHunks("both-ot")}
+                  >
+                    Keep All Both
+                  </button>
+                {/if}
                 <button
                   class="rounded border border-app-border px-2 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
                   disabled={!dirty && hunkChoices.size === 0}
@@ -959,7 +1022,21 @@
                   onscroll={() => syncPaneScroll("left")}
                 >
                   {#if !f.oursExists}
-                    <div class="p-4 text-xs text-app-muted italic">File deleted on local branch.</div>
+                    <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center font-sans">
+                      <IconTrash2 class="size-7 text-red-400" />
+                      <div class="text-xs font-medium text-app-text">Deleted on your local branch</div>
+                      <div class="max-w-xs text-[11px] text-app-muted">
+                        Choose below to confirm deleting this file, or keep the incoming version on the right.
+                      </div>
+                      <button
+                        class="inline-flex items-center gap-1.5 rounded border border-red-800/70 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:opacity-50"
+                        disabled={resolving !== null}
+                        onclick={() => void resolveSide(f.path, "ours")}
+                      >
+                        <IconTrash2 class="size-3.5" />
+                        {resolving === f.path ? "Deleting..." : "Delete File (Keep Local Deletion)"}
+                      </button>
+                    </div>
                   {:else}
                     {#each sideBySide.segments as seg}
                       {#if seg.kind === "equal"}
@@ -981,36 +1058,65 @@
                       {:else}
                         {@const choice = hunkChoices.get(seg.hunkId) ?? "unset"}
                         {@const localPicked = choice === "ours" || choice === "both-ot" || choice === "both-to"}
+                        {@const localDeleted = seg.ours.length === 0}
                         <div
                           data-hunk-id={seg.hunkId}
-                          class="border-y border-sky-800/50 bg-sky-950/20"
+                          class="border-y {choice === 'none' || (localDeleted && choice === 'ours')
+                            ? 'border-red-800/60 bg-red-950/15'
+                            : 'border-sky-800/50 bg-sky-950/20'}"
                         >
                           <div class="flex items-center justify-between gap-1.5 border-b border-sky-900/40 bg-sky-950/40 px-2 py-0.5 text-[10px]">
-                            <span class="font-medium text-sky-300">Change #{seg.hunkId + 1}</span>
+                            <span class="font-medium text-sky-300">
+                              Change #{seg.hunkId + 1}{localDeleted ? " · deleted locally" : ""}
+                            </span>
                             <div class="flex items-center gap-1">
                               <button
-                                class="rounded px-1.5 py-0.5 font-sans font-medium transition-colors {choice === 'ours'
-                                  ? 'bg-sky-600 text-white'
-                                  : localPicked
-                                    ? 'bg-sky-800/70 text-sky-100'
-                                    : 'border border-sky-700/60 bg-app-panel text-sky-200 hover:bg-sky-900/60'}"
+                                class="rounded px-1.5 py-0.5 font-sans font-medium transition-colors {localDeleted
+                                  ? choice === 'ours'
+                                    ? 'bg-red-600 text-white'
+                                    : 'border border-red-700/60 bg-red-950/50 text-red-200 hover:bg-red-900/60'
+                                  : choice === 'ours'
+                                    ? 'bg-sky-600 text-white'
+                                    : localPicked
+                                      ? 'bg-sky-800/70 text-sky-100'
+                                      : 'border border-sky-700/60 bg-app-panel text-sky-200 hover:bg-sky-900/60'}"
                                 onclick={() => chooseHunk(seg.hunkId, "ours")}
                               >
-                                {choice === "ours" ? "✓ Local" : "Take Local"}
+                                {localDeleted
+                                  ? choice === "ours"
+                                    ? "✓ Deleted"
+                                    : "Delete Lines"
+                                  : choice === "ours"
+                                    ? "✓ Local"
+                                    : "Take Local"}
                               </button>
-                              <button
-                                class="rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'both-ot'
-                                  ? 'bg-app-accent text-white'
-                                  : 'border border-app-border bg-app-panel text-app-muted hover:text-app-text'}"
-                                title="Take Local first, then Incoming"
-                                onclick={() => chooseHunk(seg.hunkId, "both-ot")}
-                              >
-                                Both (L+I)
-                              </button>
+                              {#if !localDeleted && seg.theirs.length > 0}
+                                <button
+                                  class="rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'both-ot'
+                                    ? 'bg-app-accent text-white'
+                                    : 'border border-app-border bg-app-panel text-app-muted hover:text-app-text'}"
+                                  title="Take Local first, then Incoming"
+                                  onclick={() => chooseHunk(seg.hunkId, "both-ot")}
+                                >
+                                  Both (L+I)
+                                </button>
+                                <button
+                                  class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'none'
+                                    ? 'bg-red-600 text-white'
+                                    : 'border border-app-border bg-app-panel text-app-muted hover:border-red-800/60 hover:text-red-300'}"
+                                  title="Delete both sides' lines in this change"
+                                  onclick={() => chooseHunk(seg.hunkId, "none")}
+                                >
+                                  <IconTrash2 class="size-2.5" />
+                                  {choice === "none" ? "Dropped" : "Drop"}
+                                </button>
+                              {/if}
                             </div>
                           </div>
-                          {#if seg.ours.length === 0}
-                            <div class="px-3 py-1 text-[10px] text-app-muted italic">(no lines on local side)</div>
+                          {#if localDeleted}
+                            <div class="px-3 py-1.5 text-[10px] text-red-300/80 italic">
+                              (lines deleted on local branch — click Delete Lines to remove them)
+                            </div>
                           {:else}
                             {#each seg.ours as line}
                               <div class="group flex bg-sky-950/30 hover:bg-sky-900/35">
@@ -1053,7 +1159,21 @@
                   onscroll={() => syncPaneScroll("right")}
                 >
                   {#if !f.theirsExists}
-                    <div class="p-4 text-xs text-app-muted italic">File deleted on incoming branch.</div>
+                    <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center font-sans">
+                      <IconTrash2 class="size-7 text-red-400" />
+                      <div class="text-xs font-medium text-app-text">Deleted on the incoming branch</div>
+                      <div class="max-w-xs text-[11px] text-app-muted">
+                        Choose below to delete this file too, or keep your local file on the left.
+                      </div>
+                      <button
+                        class="inline-flex items-center gap-1.5 rounded border border-red-800/70 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:opacity-50"
+                        disabled={resolving !== null}
+                        onclick={() => void resolveSide(f.path, "theirs")}
+                      >
+                        <IconTrash2 class="size-3.5" />
+                        {resolving === f.path ? "Deleting..." : "Delete File (Accept Incoming Deletion)"}
+                      </button>
+                    </div>
                   {:else}
                     {#each sideBySide.segments as seg}
                       {#if seg.kind === "equal"}
@@ -1075,33 +1195,64 @@
                       {:else}
                         {@const choice = hunkChoices.get(seg.hunkId) ?? "unset"}
                         {@const incomingPicked = choice === "theirs" || choice === "both-ot" || choice === "both-to"}
-                        <div class="border-y border-purple-800/50 bg-purple-950/20">
+                        {@const incomingDeleted = seg.theirs.length === 0}
+                        <div
+                          class="border-y {choice === 'none' || (incomingDeleted && choice === 'theirs')
+                            ? 'border-red-800/60 bg-red-950/15'
+                            : 'border-purple-800/50 bg-purple-950/20'}"
+                        >
                           <div class="flex items-center justify-between gap-1.5 border-b border-purple-900/40 bg-purple-950/40 px-2 py-0.5 text-[10px]">
-                            <span class="font-medium text-purple-300">Change #{seg.hunkId + 1}</span>
+                            <span class="font-medium text-purple-300">
+                              Change #{seg.hunkId + 1}{incomingDeleted ? " · deleted remotely" : ""}
+                            </span>
                             <div class="flex items-center gap-1">
                               <button
-                                class="rounded px-1.5 py-0.5 font-sans font-medium transition-colors {choice === 'theirs'
-                                  ? 'bg-purple-600 text-white'
-                                  : incomingPicked
-                                    ? 'bg-purple-800/70 text-purple-100'
-                                    : 'border border-purple-700/60 bg-app-panel text-purple-200 hover:bg-purple-900/60'}"
+                                class="rounded px-1.5 py-0.5 font-sans font-medium transition-colors {incomingDeleted
+                                  ? choice === 'theirs'
+                                    ? 'bg-red-600 text-white'
+                                    : 'border border-red-700/60 bg-red-950/50 text-red-200 hover:bg-red-900/60'
+                                  : choice === 'theirs'
+                                    ? 'bg-purple-600 text-white'
+                                    : incomingPicked
+                                      ? 'bg-purple-800/70 text-purple-100'
+                                      : 'border border-purple-700/60 bg-app-panel text-purple-200 hover:bg-purple-900/60'}"
                                 onclick={() => chooseHunk(seg.hunkId, "theirs")}
                               >
-                                {choice === "theirs" ? "✓ Incoming" : "Take Incoming"}
+                                {incomingDeleted
+                                  ? choice === "theirs"
+                                    ? "✓ Deleted"
+                                    : "Delete Lines"
+                                  : choice === "theirs"
+                                    ? "✓ Incoming"
+                                    : "Take Incoming"}
                               </button>
-                              <button
-                                class="rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'both-to'
-                                  ? 'bg-app-accent text-white'
-                                  : 'border border-app-border bg-app-panel text-app-muted hover:text-app-text'}"
-                                title="Take Incoming first, then Local"
-                                onclick={() => chooseHunk(seg.hunkId, "both-to")}
-                              >
-                                Both (I+L)
-                              </button>
+                              {#if !incomingDeleted && seg.ours.length > 0}
+                                <button
+                                  class="rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'both-to'
+                                    ? 'bg-app-accent text-white'
+                                    : 'border border-app-border bg-app-panel text-app-muted hover:text-app-text'}"
+                                  title="Take Incoming first, then Local"
+                                  onclick={() => chooseHunk(seg.hunkId, "both-to")}
+                                >
+                                  Both (I+L)
+                                </button>
+                                <button
+                                  class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'none'
+                                    ? 'bg-red-600 text-white'
+                                    : 'border border-app-border bg-app-panel text-app-muted hover:border-red-800/60 hover:text-red-300'}"
+                                  title="Delete both sides' lines in this change"
+                                  onclick={() => chooseHunk(seg.hunkId, "none")}
+                                >
+                                  <IconTrash2 class="size-2.5" />
+                                  {choice === "none" ? "Dropped" : "Drop"}
+                                </button>
+                              {/if}
                             </div>
                           </div>
-                          {#if seg.theirs.length === 0}
-                            <div class="px-3 py-1 text-[10px] text-app-muted italic">(no lines on incoming side)</div>
+                          {#if incomingDeleted}
+                            <div class="px-3 py-1.5 text-[10px] text-red-300/80 italic">
+                              (lines deleted on incoming branch — click Delete Lines to remove them)
+                            </div>
                           {:else}
                             {#each seg.theirs as line}
                               <div class="group flex bg-purple-950/30 hover:bg-purple-900/35">
@@ -1176,9 +1327,14 @@
                 onkeydown={onEditorKeydown}
               ></textarea>
 
-              <div class="flex shrink-0 items-center justify-between gap-3 border-t border-app-border bg-app-panel px-3 py-1.5">
-                <span class="text-[11px] text-app-muted">
-                  Pick hunks above, insert individual lines (+), or edit freely here — then click Apply Result &amp; Resolve (⌘S).
+              <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-app-border bg-app-panel px-3 py-1.5 text-[11px] text-app-muted">
+                <span>
+                  Pick hunks above, insert individual lines (+), or edit freely here.
+                </span>
+                <span class="font-mono text-[10px] text-app-muted/90">
+                  {isMac
+                    ? "⌥↑↓ Diff · ⌥1 Local · ⌥2 Incoming · ⌥3 Both · ⌥⌫ Drop · ⌘S Save"
+                    : "Alt+↑↓ Diff · Alt+1 Local · Alt+2 Incoming · Alt+3 Both · Alt+Backspace Drop · Ctrl+S Save"}
                 </span>
               </div>
               {#if confirmSave}

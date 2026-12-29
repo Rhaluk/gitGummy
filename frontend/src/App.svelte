@@ -1446,6 +1446,7 @@
           {#key repoPath}
             <MergeConflictsView
               {repoPath}
+              {isMac}
               initialPath={conflictFocusPath}
               focusSeq={conflictFocusSeq}
               pushRemote={pushRemote || remotes[0] || ""}
