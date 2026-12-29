@@ -161,6 +161,20 @@ func TestResolveConflictSideAndCompleteMerge(t *testing.T) {
 	if err != nil || string(data) != "main version\n" {
 		t.Fatalf("after resolve ours: %q, err %v", data, err)
 	}
+	// Already-resolved file can still be inspected and switched to the other side.
+	resolvedDetail, err := GetConflictFileDetail(dir, "f.txt")
+	if err != nil {
+		t.Fatalf("GetConflictFileDetail after resolve: %v", err)
+	}
+	if resolvedDetail.OursContent != "main version\n" || resolvedDetail.TheirsContent != "feature version\n" {
+		t.Fatalf("resolved detail contents: ours=%q theirs=%q", resolvedDetail.OursContent, resolvedDetail.TheirsContent)
+	}
+	if err := ResolveConflictSide(dir, "f.txt", "theirs"); err != nil {
+		t.Fatalf("switch resolved side to theirs: %v", err)
+	}
+	if err := ResolveConflictSide(dir, "f.txt", "ours"); err != nil {
+		t.Fatalf("switch resolved side back to ours: %v", err)
+	}
 	st, err := GetWorkingStatus(dir)
 	if err != nil {
 		t.Fatal(err)

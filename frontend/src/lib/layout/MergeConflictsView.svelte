@@ -2,8 +2,8 @@
   import { SvelteMap } from "svelte/reactivity";
   import { GitService } from "../../../bindings/gitgummy";
   import type { ConflictFile, ConflictFileDetail, ConflictState } from "../../../bindings/gitgummy/internal/git/models";
+  import { buildSideBySide, composeResultFromChoices, type HunkChoice } from "../conflictDiff";
   import { folderName, relativeTime } from "../format";
-  import DiffView from "./DiffView.svelte";
   import IconAlertTriangle from "~icons/lucide/alert-triangle";
   import IconBox from "~icons/lucide/box";
   import IconCheck from "~icons/lucide/check";
@@ -13,6 +13,7 @@
   import IconFileText from "~icons/lucide/file-text";
   import IconGitMerge from "~icons/lucide/git-merge";
   import IconImage from "~icons/lucide/image";
+  import IconPlus from "~icons/lucide/plus";
   import IconRotateCcw from "~icons/lucide/rotate-ccw";
   import IconSave from "~icons/lucide/save";
   import IconTrash2 from "~icons/lucide/trash-2";
@@ -44,17 +45,13 @@
     onActivity?: (level: "success" | "error" | "info", title: string, detail?: string) => void;
   } = $props();
 
-  type ResolvedEntry = { label: string; file: ConflictFile | null };
-  type ConflictBlock = {
-    startLine: number;
-    endLine: number;
-    oursLines: string[];
-    theirsLines: string[];
-    oursLabel: string;
-    theirsLabel: string;
+  type ResolvedEntry = {
+    label: string;
+    side: "ours" | "theirs" | "custom";
+    file: ConflictFile | null;
+    cachedDetail: ConflictFileDetail | null;
   };
 
-  const LINE_H = 20; // matches leading-5 in the editor
   const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
   // ---------- state ----------
@@ -68,12 +65,17 @@
   let detailLoading = $state(false);
   let detailError = $state("");
   let editorContent = $state("");
-  let viewMode = $state<"edit" | "diff">("edit");
-  let blockIndex = $state(0);
+  let customEdited = $state(false);
+  const hunkChoices = new SvelteMap<number, HunkChoice>();
+  let activeHunk = $state(0);
   let confirmSave = $state(false);
   let saving = $state(false);
   let resolving = $state<string | null>(null);
+
   let editorEl: HTMLTextAreaElement | undefined = $state();
+  let leftPaneEl: HTMLDivElement | undefined = $state();
+  let rightPaneEl: HTMLDivElement | undefined = $state();
+  let syncingScroll = false;
 
   let mergeMessage = $state("");
   let mergeMsgDirty = $state(false);
@@ -129,53 +131,6 @@
     binary: "Binary",
   };
 
-  /** Parse conflict blocks from editor content; unbalanced markers stop at EOF without crashing. */
-  function parseBlocks(content: string): ConflictBlock[] {
-    const lines = content.split("\n");
-    const blocks: ConflictBlock[] = [];
-    let i = 0;
-    while (i < lines.length) {
-      if (lines[i].startsWith("<<<<<<<")) {
-        const startLine = i;
-        const oursLabel = lines[i].slice(7).trim();
-        const oursLines: string[] = [];
-        const theirsLines: string[] = [];
-        let theirsLabel = "";
-        let endLine = lines.length - 1;
-        i++;
-        let inBase = false;
-        while (i < lines.length && !lines[i].startsWith("=======")) {
-          if (lines[i].startsWith("|||||||")) {
-            inBase = true;
-          } else if (!inBase) {
-            oursLines.push(lines[i]);
-          }
-          i++;
-        }
-        if (i < lines.length) {
-          i++; // skip the separator line
-          let closed = false;
-          while (i < lines.length) {
-            if (lines[i].startsWith(">>>>>>>")) {
-              theirsLabel = lines[i].slice(7).trim();
-              endLine = i;
-              closed = true;
-              i++;
-              break;
-            }
-            theirsLines.push(lines[i]);
-            i++;
-          }
-          if (!closed) endLine = lines.length - 1; // unbalanced: stop at EOF
-        }
-        blocks.push({ startLine, endLine, oursLines, theirsLines, oursLabel, theirsLabel });
-      } else {
-        i++;
-      }
-    }
-    return blocks;
-  }
-
   function hasConflictMarkerLines(text: string): boolean {
     return text
       .split("\n")
@@ -189,14 +144,31 @@
       );
   }
 
+  function syncPaneScroll(source: "left" | "right") {
+    if (syncingScroll || !leftPaneEl || !rightPaneEl) return;
+    syncingScroll = true;
+    const src = source === "left" ? leftPaneEl : rightPaneEl;
+    const dst = source === "left" ? rightPaneEl : leftPaneEl;
+    dst.scrollTop = src.scrollTop;
+    dst.scrollLeft = src.scrollLeft;
+    requestAnimationFrame(() => {
+      syncingScroll = false;
+    });
+  }
+
   // ---------- derived ----------
   const unresolvedFiles = $derived((conflictState?.files ?? []).filter((f) => !resolved.has(f.path)));
   const resolvedEntries = $derived(Array.from(resolved, ([path, entry]) => ({ path, ...entry })));
   const selectedResolved = $derived(selectedPath ? resolved.get(selectedPath) ?? null : null);
-  const blocks = $derived.by(() =>
-    detail && !detail.file.isBinary && !detail.tooLargeText ? parseBlocks(editorContent) : [],
-  );
-  const safeBlockIndex = $derived(Math.max(0, Math.min(blockIndex, Math.max(0, blocks.length - 1))));
+
+  const sideBySide = $derived.by(() => {
+    if (!detail || detail.file.isBinary || detail.tooLargeText) {
+      return { segments: [], hunkCount: 0 };
+    }
+    return buildSideBySide(detail.oursContent, detail.theirsContent);
+  });
+
+  const safeHunkIndex = $derived(Math.max(0, Math.min(activeHunk, Math.max(0, sideBySide.hunkCount - 1))));
   const dirty = $derived(
     !!detail && !detail.file.isBinary && !detail.tooLargeText && editorContent !== detail.worktreeContent,
   );
@@ -238,10 +210,11 @@
     detailError = "";
     detailLoading = false;
     editorContent = "";
-    viewMode = "edit";
-    blockIndex = 0;
+    customEdited = false;
+    hunkChoices.clear();
+    activeHunk = 0;
     confirmSave = false;
-    if (!path || resolved.has(path)) return; // resolved files need no detail fetch
+    if (!path) return;
     void loadDetail(path);
   }
 
@@ -250,27 +223,124 @@
     const p = repoPath;
     detailLoading = true;
     detailError = "";
+    const cached = resolved.get(path)?.cachedDetail ?? null;
     try {
       const d = await GitService.GetConflictFileDetail(p, path);
       if (token !== detailToken || p !== repoPath) return;
       detail = d;
-      if (!d.file.isBinary && !d.tooLargeText) editorContent = d.worktreeContent;
+      if (!d.file.isBinary && !d.tooLargeText) {
+        editorContent = d.worktreeContent;
+        initHunkChoicesFromResolution(d, resolved.get(path)?.side);
+      }
     } catch (err) {
       if (token !== detailToken || p !== repoPath) return;
-      detailError = errMessage(err);
+      if (cached) {
+        detail = cached;
+        if (!cached.file.isBinary && !cached.tooLargeText) {
+          editorContent = cached.worktreeContent;
+        }
+      } else {
+        detailError = errMessage(err);
+      }
     } finally {
       if (token === detailToken && p === repoPath) detailLoading = false;
     }
   }
 
-  function markResolved(path: string, label: string) {
-    const file = conflictState?.files?.find((f) => f.path === path) ?? detail?.file ?? null;
-    resolved.set(path, { label, file });
+  function initHunkChoicesFromResolution(d: ConflictFileDetail, side?: "ours" | "theirs" | "custom") {
+    hunkChoices.clear();
+    if (!side || side === "custom") return;
+    const sbs = buildSideBySide(d.oursContent, d.theirsContent);
+    for (const seg of sbs.segments) {
+      if (seg.kind === "change") {
+        hunkChoices.set(seg.hunkId, side);
+      }
+    }
   }
 
-  /** Re-fetch the conflict state after a resolution so counts stay accurate, then select the next file. */
-  async function afterResolve(resolvedPath: string) {
-    void resolvedPath;
+  function chooseHunk(hunkId: number, choice: HunkChoice) {
+    if (!detail) return;
+    const current = hunkChoices.get(hunkId) ?? "unset";
+    const next: HunkChoice = current === choice ? "unset" : choice;
+    hunkChoices.set(hunkId, next);
+    customEdited = false;
+    editorContent = composeResultFromChoices(
+      sideBySide.segments,
+      hunkChoices,
+      conflictState?.oursLabel || "HEAD",
+      conflictState?.theirsLabel || "incoming",
+    );
+    activeHunk = hunkId;
+    confirmSave = false;
+  }
+
+  function chooseAllHunks(choice: "ours" | "theirs" | "both-ot" | "unset") {
+    if (!detail) return;
+    hunkChoices.clear();
+    if (choice === "unset") {
+      customEdited = false;
+      editorContent = detail.worktreeContent;
+      confirmSave = false;
+      return;
+    }
+    for (const seg of sideBySide.segments) {
+      if (seg.kind === "change") {
+        hunkChoices.set(seg.hunkId, choice);
+      }
+    }
+    customEdited = false;
+    editorContent = composeResultFromChoices(
+      sideBySide.segments,
+      hunkChoices,
+      conflictState?.oursLabel || "HEAD",
+      conflictState?.theirsLabel || "incoming",
+    );
+    confirmSave = false;
+  }
+
+  function insertLineIntoResult(lineText: string) {
+    const ta = editorEl;
+    if (!ta) {
+      editorContent = editorContent + (editorContent && !editorContent.endsWith("\n") ? "\n" : "") + lineText + "\n";
+      customEdited = true;
+      return;
+    }
+    const start = ta.selectionStart ?? editorContent.length;
+    const end = ta.selectionEnd ?? start;
+    const before = editorContent.slice(0, start);
+    const after = editorContent.slice(end);
+    const prefix = before.length > 0 && !before.endsWith("\n") ? "\n" : "";
+    const suffix = after.length > 0 && !after.startsWith("\n") ? "\n" : after.length === 0 ? "\n" : "";
+    const insert = prefix + lineText + suffix;
+    editorContent = before + insert + after;
+    customEdited = true;
+    const nextPos = (before + insert).length;
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(nextPos, nextPos);
+    });
+  }
+
+  function scrollToHunk(idx: number) {
+    const clamped = Math.max(0, Math.min(idx, sideBySide.hunkCount - 1));
+    activeHunk = clamped;
+    const el = leftPaneEl?.querySelector<HTMLElement>(`[data-hunk-id="${clamped}"]`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  function markResolved(
+    path: string,
+    label: string,
+    side: "ours" | "theirs" | "custom",
+    snapshot: ConflictFileDetail | null,
+  ) {
+    const file = conflictState?.files?.find((f) => f.path === path) ?? snapshot?.file ?? null;
+    const prevCached = resolved.get(path)?.cachedDetail ?? null;
+    resolved.set(path, { label, side, file, cachedDetail: snapshot ?? prevCached });
+  }
+
+  /** Re-fetch the conflict state after a resolution so counts stay accurate. */
+  async function afterResolve(resolvedPath: string, stayOnCurrent = false) {
     void onWorkChanged?.();
     const token = ++repoToken;
     try {
@@ -279,8 +349,12 @@
       for (const f of s.files ?? []) resolved.delete(f.path);
       conflictState = s;
       if (!mergeMsgDirty) mergeMessage = s.defaultMessage;
+      if (stayOnCurrent && selectedPath === resolvedPath) {
+        await loadDetail(resolvedPath);
+        return;
+      }
       const next = (s.files ?? []).find((f) => !resolved.has(f.path));
-      selectFile(next ? next.path : null);
+      selectFile(next ? next.path : resolvedPath);
     } catch {
       // A failed count refresh is not fatal; keep the current view usable.
     }
@@ -288,12 +362,14 @@
 
   async function resolveSide(path: string, side: "ours" | "theirs") {
     if (resolving) return;
+    const wasAlreadyResolved = resolved.has(path);
+    const snapshot = detail && detail.file.path === path ? detail : null;
     resolving = path;
     actionError = "";
     try {
       await GitService.ResolveConflictSide(repoPath, path, side);
-      markResolved(path, side === "ours" ? "Kept local" : "Took incoming");
-      await afterResolve(path);
+      markResolved(path, side === "ours" ? "Kept local" : "Took incoming", side, snapshot);
+      await afterResolve(path, wasAlreadyResolved);
     } catch (err) {
       actionError = errMessage(err);
     } finally {
@@ -312,13 +388,16 @@
 
   async function doSave() {
     if (!detail || !selectedPath || saving) return;
+    const path = detail.file.path;
+    const wasAlreadyResolved = resolved.has(path);
+    const snapshot: ConflictFileDetail = { ...detail, worktreeContent: editorContent };
     confirmSave = false;
     saving = true;
     actionError = "";
     try {
-      await GitService.SaveConflictResolution(repoPath, detail.file.path, editorContent);
-      markResolved(detail.file.path, "Hand-edited");
-      await afterResolve(detail.file.path);
+      await GitService.SaveConflictResolution(repoPath, path, editorContent);
+      markResolved(path, "Merged / Edited", "custom", snapshot);
+      await afterResolve(path, wasAlreadyResolved);
     } catch (err) {
       actionError = errMessage(err);
     } finally {
@@ -331,33 +410,6 @@
       e.preventDefault();
       requestSave();
     }
-  }
-
-  function gotoBlock(i: number) {
-    const idx = Math.max(0, Math.min(i, blocks.length - 1));
-    blockIndex = idx;
-    const blk = blocks[idx];
-    const ta = editorEl;
-    if (!ta || !blk) return;
-    const lines = editorContent.split("\n");
-    let start = 0;
-    for (let k = 0; k < blk.startLine; k++) start += lines[k].length + 1;
-    let end = start;
-    for (let k = blk.startLine; k <= blk.endLine && k < lines.length; k++) end += lines[k].length + 1;
-    end = Math.min(end, editorContent.length);
-    ta.focus();
-    ta.setSelectionRange(start, end);
-    ta.scrollTop = Math.max(0, blk.startLine * LINE_H - ta.clientHeight / 3);
-  }
-
-  function acceptBlock(i: number, choice: "ours" | "theirs" | "both") {
-    const blk = blocks[i];
-    if (!blk) return;
-    const lines = editorContent.split("\n");
-    const replacement =
-      choice === "ours" ? blk.oursLines : choice === "theirs" ? blk.theirsLines : blk.oursLines.concat(blk.theirsLines);
-    editorContent = [...lines.slice(0, blk.startLine), ...replacement, ...lines.slice(blk.endLine + 1)].join("\n");
-    gotoBlock(Math.min(i, blocks.length - 1));
   }
 
   async function complete(push: boolean) {
@@ -378,7 +430,6 @@
       onClose();
     } catch (err) {
       actionError = errMessage(err);
-      // Multi-commit rebase --continue may advance onto a new commit with fresh conflicts.
       const token = ++repoToken;
       try {
         const s = await GitService.GetConflictState(repoPath);
@@ -440,8 +491,9 @@
     detailLoading = false;
     detailError = "";
     editorContent = "";
-    viewMode = "edit";
-    blockIndex = 0;
+    customEdited = false;
+    hunkChoices.clear();
+    activeHunk = 0;
     confirmSave = false;
     saving = false;
     resolving = null;
@@ -486,7 +538,7 @@
   });
 </script>
 
-<div class="flex h-full min-h-0 flex-col bg-app-bg text-app-text">
+<div class="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-app-bg text-app-text">
   <!-- Operation bar -->
   <header class="shrink-0 border-b border-app-border bg-app-panel">
     <div class="flex h-10 items-center gap-2 px-3">
@@ -567,7 +619,7 @@
 
   <div class="flex min-h-0 flex-1">
     <!-- Left: file list -->
-    <div class="flex w-80 shrink-0 flex-col border-r border-app-border bg-app-panel">
+    <div class="flex w-72 shrink-0 flex-col border-r border-app-border bg-app-panel">
       <div class="min-h-0 flex-1 overflow-y-auto pb-1">
         <div class="flex h-7 items-center px-3">
           <span class="text-[11px] font-medium tracking-wide text-app-muted uppercase">
@@ -604,11 +656,6 @@
                   {category}
                 </span>
               {/if}
-              {#if f.assetCategory === "text" && f.markerCount > 0}
-                <span class="shrink-0 text-[10px] text-amber-400/80">
-                  {f.markerCount} marker{f.markerCount === 1 ? "" : "s"}
-                </span>
-              {/if}
             </button>
             <div class="flex shrink-0 gap-0.5 opacity-0 group-hover:opacity-100">
               <button
@@ -631,7 +678,7 @@
           </div>
         {/each}
         {#if unresolvedFiles.length === 0}
-          <div class="px-3 py-6 text-center text-xs text-app-muted">No unresolved conflicts</div>
+          <div class="px-3 py-5 text-center text-xs text-app-muted">No unresolved conflicts</div>
         {/if}
 
         <div class="flex h-7 items-center px-3">
@@ -640,15 +687,15 @@
           </span>
         </div>
         {#each resolvedEntries as entry (entry.path)}
-          {@const dir = entry.file ? dirName(entry.file.path) : ""}
+          {@const dir = entry.file ? dirName(entry.file.path) : dirName(entry.path)}
           <button
             class="flex w-full items-center gap-2 px-3 text-left text-xs hover:bg-app-hover {selectedPath === entry.path ? 'bg-app-accent/15' : ''}"
             style="height: 28px"
-            title={entry.path}
+            title="{entry.path} — click to inspect or change resolution"
             onclick={() => selectFile(entry.path)}
           >
             <IconCheck class="size-3.5 shrink-0 text-emerald-400" />
-            <span class="shrink-0 text-app-text">{entry.file ? folderName(entry.file.path) : folderName(entry.path)}</span>
+            <span class="shrink-0 text-app-text">{folderName(entry.path)}</span>
             <span class="min-w-0 truncate text-app-muted">{dir}</span>
             <span class="ml-auto shrink-0 text-[10px] text-emerald-400/80">{entry.label}</span>
           </button>
@@ -657,52 +704,68 @@
     </div>
 
     <!-- Right: resolution area -->
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       {#if loadingState}
         <div class="flex flex-1 items-center justify-center text-sm text-app-muted">Loading conflicts...</div>
-      {:else if selectedResolved}
-        <div class="flex flex-1 items-center justify-center p-6">
-          <div class="max-w-sm rounded border border-app-border bg-app-panel p-4 text-center">
-            <IconCheck class="mx-auto size-6 text-emerald-400" />
-            <div class="mt-2 text-sm font-medium">Resolved</div>
-            <div class="mt-1 text-xs text-emerald-400">{selectedResolved.label}</div>
-            <div class="mt-2 text-[11px] text-app-muted">Staged. Finish the operation from the header.</div>
-          </div>
-        </div>
       {:else if selectedPath && detailLoading}
         <div class="flex flex-1 items-center justify-center text-sm text-app-muted">Loading...</div>
       {:else if selectedPath && detailError}
-        <div class="border-b border-app-border bg-red-950/40 px-3 py-2 text-xs break-words text-red-300">
+        <div class="m-3 rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs break-words text-red-300">
           {detailError}
         </div>
       {:else if selectedPath && detail}
         {@const f = detail.file}
         {@const det = detail}
         <div class="flex min-h-0 flex-1 flex-col">
+          {#if selectedResolved}
+            <div class="flex shrink-0 items-center justify-between gap-2 border-b border-emerald-900/50 bg-emerald-950/30 px-3 py-1.5 text-xs text-emerald-300">
+              <div class="flex min-w-0 items-center gap-2">
+                <IconCheck class="size-3.5 shrink-0 text-emerald-400" />
+                <span class="truncate font-mono font-medium">{f.path}</span>
+                <span class="shrink-0 rounded bg-emerald-900/60 px-1.5 py-0.5 text-[10px] text-emerald-200">
+                  {selectedResolved.label} (Staged)
+                </span>
+              </div>
+              <span class="shrink-0 text-[11px] text-emerald-400/80">
+                You can still compare Local vs Incoming and switch or edit below.
+              </span>
+            </div>
+          {/if}
+
           {#if f.isBinary}
-            <!-- Binary / asset resolution -->
-            <div class="min-h-0 flex-1 overflow-auto p-3">
-              <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <!-- Binary / 3D asset resolution -->
+            <div class="min-h-0 flex-1 overflow-auto p-4">
+              <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {#each [
-                  { side: "ours" as const, meta: detail.oursMeta, exists: f.oursExists, size: f.oursSize, label: `Local Version (Ours — ${conflictState?.oursLabel ?? ""})`, deletedNote: "Deleted on this branch", action: "Keep Local File (Ours)", other: "incoming" },
-                  { side: "theirs" as const, meta: detail.theirsMeta, exists: f.theirsExists, size: f.theirsSize, label: `Incoming Version (Theirs — ${conflictState?.theirsLabel ?? ""})`, deletedNote: "Deleted remotely", action: "Take Incoming File (Theirs)", other: "local" },
+                  { side: "ours" as const, meta: det.oursMeta, exists: f.oursExists, size: f.oursSize, label: `Local Version (Ours — ${conflictState?.oursLabel ?? ""})`, deletedNote: "Deleted on this branch", action: "Keep Local File (Ours)", other: "incoming" },
+                  { side: "theirs" as const, meta: det.theirsMeta, exists: f.theirsExists, size: f.theirsSize, label: `Incoming Version (Theirs — ${conflictState?.theirsLabel ?? ""})`, deletedNote: "Deleted remotely", action: "Take Incoming File (Theirs)", other: "local" },
                 ] as card}
-                  <div class="flex flex-col gap-3 rounded border border-app-border bg-app-panel p-4">
-                    <div class="text-xs font-medium">
-                      {card.label}
+                  {@const isChosen = selectedResolved?.side === card.side}
+                  <div
+                    class="flex flex-col gap-3 rounded border p-4 {isChosen
+                      ? 'border-emerald-600/70 bg-emerald-950/15'
+                      : 'border-app-border bg-app-panel'}"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium">{card.label}</span>
+                      {#if isChosen}
+                        <span class="inline-flex items-center gap-1 rounded bg-emerald-900/60 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200">
+                          <IconCheck class="size-3" /> Selected
+                        </span>
+                      {/if}
                     </div>
                     {#if card.exists}
                       {@const otherSize = card.side === "ours" ? f.theirsSize : f.oursSize}
                       {@const otherExists = card.side === "ours" ? f.theirsExists : f.oursExists}
                       <div class="text-xs text-app-muted">
-                        {formatBytes(card.size)}
+                        <span class="font-mono font-medium text-app-text">{formatBytes(card.size)}</span>
                         {#if otherExists}
                           {@const cmp = sizeCompare(card.size, otherSize, card.other)}
                           <span class="{cmp.cls}"> · {cmp.text}</span>
                         {/if}
                       </div>
                       {#if card.meta.hash}
-                        <div class="flex items-start gap-2 rounded border border-app-border bg-app-bg p-2 text-[11px]">
+                        <div class="flex items-start gap-2 rounded border border-app-border bg-app-bg p-2.5 text-[11px]">
                           <IconCommit class="mt-0.5 size-3.5 shrink-0 text-app-muted" />
                           <div class="min-w-0">
                             <div class="font-mono text-app-muted">{card.meta.hash.slice(0, 7)}</div>
@@ -716,11 +779,13 @@
                         <div class="text-[11px] text-app-muted">No commit info for this side</div>
                       {/if}
                       <button
-                        class="mt-auto flex items-center justify-center gap-1.5 rounded bg-app-accent px-2.5 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
+                        class="mt-auto flex items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-50 {isChosen
+                          ? 'bg-emerald-700 hover:bg-emerald-600'
+                          : 'bg-app-accent hover:brightness-110'}"
                         disabled={resolving !== null}
                         onclick={() => void resolveSide(f.path, card.side)}
                       >
-                        {resolving === f.path ? "Resolving..." : card.action}
+                        {resolving === f.path ? "Resolving..." : isChosen ? `${card.action} (Active)` : card.action}
                       </button>
                     {:else}
                       <div class="flex items-center gap-2 text-xs text-app-muted">
@@ -761,18 +826,16 @@
                 </button>
               </div>
             </div>
-          {:else if detail.tooLargeText}
-            <!-- Oversized text: no editor, side buttons only -->
+          {:else if det.tooLargeText}
+            <!-- Oversized text -->
             <div class="min-h-0 flex-1 overflow-auto p-3">
               <div class="rounded border border-amber-900/50 bg-amber-950/40 px-3 py-2 text-xs text-amber-300">
-                This file is larger than 2 MB — editing is disabled. Use the side buttons above/below or resolve from
-                the file list.
+                This file is larger than 2 MB — side-by-side editing is disabled. Use the buttons below to choose a side.
               </div>
               <div class="mt-3 flex gap-2">
                 <button
                   class="flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
                   disabled={!f.oursExists || resolving !== null}
-                  title={f.oursExists ? "Keep the local version" : "The local side does not exist"}
                   onclick={() => void resolveSide(f.path, "ours")}
                 >
                   Keep Local
@@ -780,7 +843,6 @@
                 <button
                   class="flex items-center gap-1.5 rounded bg-app-accent/80 px-2.5 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
                   disabled={!f.theirsExists || resolving !== null}
-                  title={f.theirsExists ? "Take the incoming version" : "The incoming side does not exist"}
                   onclick={() => void resolveSide(f.path, "theirs")}
                 >
                   Take Incoming
@@ -798,13 +860,13 @@
               </div>
             </div>
           {:else}
-            <!-- Text editor / diff -->
+            <!-- Code / Text: Top Side-by-Side (Ours vs Theirs) + Bottom Live Result Editor -->
             {#if !f.oursExists || !f.theirsExists}
               <div class="flex shrink-0 items-center justify-between gap-2 border-b border-app-border bg-amber-950/25 px-3 py-1.5 text-xs text-amber-300">
                 <span>
                   {!f.oursExists
-                    ? "Deleted on your local branch and modified on incoming — save below to keep it, or delete the file."
-                    : "Modified on your local branch and deleted on incoming — save below to keep your file, or accept deletion."}
+                    ? "Deleted on your local branch and modified on incoming — edit/save Result to keep, or delete."
+                    : "Modified on your local branch and deleted on incoming — edit/save Result to keep, or accept deletion."}
                 </span>
                 <button
                   class="inline-flex shrink-0 items-center gap-1 rounded border border-red-900/60 bg-red-950/40 px-2 py-0.5 text-[11px] font-medium text-red-300 hover:bg-red-950/70 disabled:opacity-50"
@@ -816,141 +878,308 @@
                 </button>
               </div>
             {/if}
-            <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-app-border px-3 py-1.5">
-              <div class="flex rounded border border-app-border">
-                <button
-                  class="px-2 py-0.5 text-[11px] {viewMode === 'edit' ? 'bg-app-accent/20 text-app-text' : 'text-app-muted hover:bg-app-hover'}"
-                  onclick={() => (viewMode = "edit")}
-                >
-                  Edit &amp; Resolve
-                </button>
-                <button
-                  class="px-2 py-0.5 text-[11px] {viewMode === 'diff' ? 'bg-app-accent/20 text-app-text' : 'text-app-muted hover:bg-app-hover'}"
-                  onclick={() => (viewMode = "diff")}
-                >
-                  Compare Diff
-                </button>
-              </div>
-              {#if viewMode === "edit" && blocks.length > 0}
+
+            <!-- Toolbar -->
+            <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-app-border bg-app-panel px-3 py-1.5">
+              {#if sideBySide.hunkCount > 0}
                 <div class="flex items-center gap-1">
                   <button
                     class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-                    title="Previous conflict block"
-                    disabled={safeBlockIndex <= 0}
-                    onclick={() => gotoBlock(safeBlockIndex - 1)}
+                    title="Previous difference"
+                    disabled={safeHunkIndex <= 0}
+                    onclick={() => scrollToHunk(safeHunkIndex - 1)}
                   >
                     <IconChevronLeft class="size-3.5" />
                   </button>
-                  <span class="text-[11px] text-app-muted">
-                    Conflict {safeBlockIndex + 1} / {blocks.length}
+                  <span class="text-[11px] font-medium text-app-text">
+                    {sideBySide.hunkCount} difference{sideBySide.hunkCount === 1 ? "" : "s"}
                   </span>
                   <button
                     class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-                    title="Next conflict block"
-                    disabled={safeBlockIndex >= blocks.length - 1}
-                    onclick={() => gotoBlock(safeBlockIndex + 1)}
+                    title="Next difference"
+                    disabled={safeHunkIndex >= sideBySide.hunkCount - 1}
+                    onclick={() => scrollToHunk(safeHunkIndex + 1)}
                   >
                     <IconChevronRight class="size-3.5" />
                   </button>
                 </div>
+              {:else}
+                <span class="text-[11px] text-app-muted">No textual differences between Local and Incoming</span>
               {/if}
-              <div class="ml-auto flex items-center gap-1.5">
+
+              <div class="ml-auto flex flex-wrap items-center gap-1.5">
                 <button
-                  class="rounded border border-app-border px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-                  title={f.oursExists ? "Replace the editor content with the entire local version" : "The local side does not exist"}
+                  class="rounded border border-sky-800/60 bg-sky-950/40 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-900/50 disabled:opacity-40"
                   disabled={!f.oursExists}
-                  onclick={() => (editorContent = det.oursContent)}
+                  onclick={() => chooseAllHunks("ours")}
                 >
-                  Use Entire Local
+                  Use All Local
                 </button>
                 <button
-                  class="rounded border border-app-border px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-                  title={f.theirsExists ? "Replace the editor content with the entire incoming version" : "The incoming side does not exist"}
+                  class="rounded border border-purple-800/60 bg-purple-950/40 px-2 py-0.5 text-[11px] text-purple-200 hover:bg-purple-900/50 disabled:opacity-40"
                   disabled={!f.theirsExists}
-                  onclick={() => (editorContent = det.theirsContent)}
+                  onclick={() => chooseAllHunks("theirs")}
                 >
-                  Use Entire Incoming
+                  Use All Incoming
                 </button>
                 <button
-                  class="rounded border border-app-border px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
-                  title="Discard edits and restore the working copy"
-                  disabled={!dirty}
-                  onclick={() => (editorContent = det.worktreeContent)}
+                  class="rounded border border-app-border px-2 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                  disabled={!f.oursExists || !f.theirsExists}
+                  onclick={() => chooseAllHunks("both-ot")}
                 >
-                  Reset Markers
+                  Keep All Both
+                </button>
+                <button
+                  class="rounded border border-app-border px-2 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                  disabled={!dirty && hunkChoices.size === 0}
+                  onclick={() => chooseAllHunks("unset")}
+                >
+                  Reset
                 </button>
               </div>
             </div>
 
-            {#if viewMode === "diff"}
-              <DiffView diff={detail.unifiedDiff} />
-            {:else}
-              {#if blocks.length > 0}
-                <div class="max-h-36 shrink-0 overflow-y-auto border-b border-app-border">
-                  {#each blocks as blk, i}
-                    <div
-                      class="flex items-center gap-2 px-3 py-1 hover:bg-app-hover {i === safeBlockIndex ? 'bg-app-accent/15' : ''}"
-                    >
-                      <button
-                        class="flex min-w-0 flex-1 items-center gap-2 text-left text-[11px]"
-                        title="Select this conflict block"
-                        onclick={() => gotoBlock(i)}
-                      >
-                        <span class="shrink-0 font-medium text-app-text">Conflict {i + 1}</span>
-                        <span class="truncate font-mono text-app-muted">
-                          {blk.oursLabel || conflictState?.oursLabel || "ours"} vs
-                          {blk.theirsLabel || conflictState?.theirsLabel || "theirs"}
-                        </span>
-                      </button>
-                      <button
-                        class="shrink-0 rounded border border-app-border px-1.5 py-0.5 text-[10px] text-app-muted hover:bg-app-border hover:text-app-text"
-                        onclick={() => acceptBlock(i, "ours")}
-                      >
-                        Accept Local
-                      </button>
-                      <button
-                        class="shrink-0 rounded border border-app-border px-1.5 py-0.5 text-[10px] text-app-muted hover:bg-app-border hover:text-app-text"
-                        onclick={() => acceptBlock(i, "theirs")}
-                      >
-                        Accept Incoming
-                      </button>
-                      <button
-                        class="shrink-0 rounded border border-app-border px-1.5 py-0.5 text-[10px] text-app-muted hover:bg-app-border hover:text-app-text"
-                        onclick={() => acceptBlock(i, "both")}
-                      >
-                        Accept Both
-                      </button>
-                    </div>
-                  {/each}
+            <!-- Side-by-Side Local (Ours) vs Incoming (Theirs) -->
+            <div class="grid min-h-0 flex-[3] grid-cols-2 divide-x divide-app-border border-b border-app-border">
+              <!-- Left Pane: Local (Ours) -->
+              <div class="flex min-h-0 min-w-0 flex-col">
+                <div class="flex h-7 shrink-0 items-center justify-between border-b border-app-border bg-sky-950/20 px-3 text-[11px]">
+                  <span class="truncate font-medium text-sky-300">
+                    Local (Ours) — {conflictState?.oursLabel ?? "HEAD"}
+                  </span>
+                  {#if det.oursMeta.hash}
+                    <span class="ml-2 shrink-0 truncate font-mono text-[10px] text-app-muted">
+                      {det.oursMeta.hash.slice(0, 7)} · {det.oursMeta.author}
+                    </span>
+                  {/if}
                 </div>
-              {/if}
+                <div
+                  class="min-h-0 flex-1 overflow-auto bg-app-bg font-mono text-[11px] leading-5"
+                  bind:this={leftPaneEl}
+                  onscroll={() => syncPaneScroll("left")}
+                >
+                  {#if !f.oursExists}
+                    <div class="p-4 text-xs text-app-muted italic">File deleted on local branch.</div>
+                  {:else}
+                    {#each sideBySide.segments as seg}
+                      {#if seg.kind === "equal"}
+                        {#each seg.ours as line}
+                          <div class="group flex hover:bg-app-hover/50">
+                            <span class="w-10 shrink-0 select-none border-r border-app-border/50 pr-2 text-right text-app-muted/60">
+                              {line.num}
+                            </span>
+                            <span class="flex-1 px-2 whitespace-pre text-app-text/85">{line.text || " "}</span>
+                            <button
+                              class="shrink-0 px-1 text-app-muted opacity-0 group-hover:opacity-100 hover:text-app-accent"
+                              title="Insert this line into Result at cursor"
+                              onclick={() => insertLineIntoResult(line.text)}
+                            >
+                              <IconPlus class="size-3" />
+                            </button>
+                          </div>
+                        {/each}
+                      {:else}
+                        {@const choice = hunkChoices.get(seg.hunkId) ?? "unset"}
+                        {@const localPicked = choice === "ours" || choice === "both-ot" || choice === "both-to"}
+                        <div
+                          data-hunk-id={seg.hunkId}
+                          class="border-y border-sky-800/50 bg-sky-950/20"
+                        >
+                          <div class="flex items-center justify-between gap-1.5 border-b border-sky-900/40 bg-sky-950/40 px-2 py-0.5 text-[10px]">
+                            <span class="font-medium text-sky-300">Change #{seg.hunkId + 1}</span>
+                            <div class="flex items-center gap-1">
+                              <button
+                                class="rounded px-1.5 py-0.5 font-sans font-medium transition-colors {choice === 'ours'
+                                  ? 'bg-sky-600 text-white'
+                                  : localPicked
+                                    ? 'bg-sky-800/70 text-sky-100'
+                                    : 'border border-sky-700/60 bg-app-panel text-sky-200 hover:bg-sky-900/60'}"
+                                onclick={() => chooseHunk(seg.hunkId, "ours")}
+                              >
+                                {choice === "ours" ? "✓ Local" : "Take Local"}
+                              </button>
+                              <button
+                                class="rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'both-ot'
+                                  ? 'bg-app-accent text-white'
+                                  : 'border border-app-border bg-app-panel text-app-muted hover:text-app-text'}"
+                                title="Take Local first, then Incoming"
+                                onclick={() => chooseHunk(seg.hunkId, "both-ot")}
+                              >
+                                Both (L+I)
+                              </button>
+                            </div>
+                          </div>
+                          {#if seg.ours.length === 0}
+                            <div class="px-3 py-1 text-[10px] text-app-muted italic">(no lines on local side)</div>
+                          {:else}
+                            {#each seg.ours as line}
+                              <div class="group flex bg-sky-950/30 hover:bg-sky-900/35">
+                                <span class="w-10 shrink-0 select-none border-r border-sky-900/40 pr-2 text-right text-sky-400/70">
+                                  {line.num}
+                                </span>
+                                <span class="flex-1 px-2 whitespace-pre text-sky-100">{line.text || " "}</span>
+                                <button
+                                  class="shrink-0 px-1 text-sky-300 opacity-0 group-hover:opacity-100 hover:text-white"
+                                  title="Insert this line into Result at cursor"
+                                  onclick={() => insertLineIntoResult(line.text)}
+                                >
+                                  <IconPlus class="size-3" />
+                                </button>
+                              </div>
+                            {/each}
+                          {/if}
+                        </div>
+                      {/if}
+                    {/each}
+                  {/if}
+                </div>
+              </div>
+
+              <!-- Right Pane: Incoming (Theirs) -->
+              <div class="flex min-h-0 min-w-0 flex-col">
+                <div class="flex h-7 shrink-0 items-center justify-between border-b border-app-border bg-purple-950/20 px-3 text-[11px]">
+                  <span class="truncate font-medium text-purple-300">
+                    Incoming (Theirs) — {conflictState?.theirsLabel ?? "Remote"}
+                  </span>
+                  {#if det.theirsMeta.hash}
+                    <span class="ml-2 shrink-0 truncate font-mono text-[10px] text-app-muted">
+                      {det.theirsMeta.hash.slice(0, 7)} · {det.theirsMeta.author}
+                    </span>
+                  {/if}
+                </div>
+                <div
+                  class="min-h-0 flex-1 overflow-auto bg-app-bg font-mono text-[11px] leading-5"
+                  bind:this={rightPaneEl}
+                  onscroll={() => syncPaneScroll("right")}
+                >
+                  {#if !f.theirsExists}
+                    <div class="p-4 text-xs text-app-muted italic">File deleted on incoming branch.</div>
+                  {:else}
+                    {#each sideBySide.segments as seg}
+                      {#if seg.kind === "equal"}
+                        {#each seg.theirs as line}
+                          <div class="group flex hover:bg-app-hover/50">
+                            <span class="w-10 shrink-0 select-none border-r border-app-border/50 pr-2 text-right text-app-muted/60">
+                              {line.num}
+                            </span>
+                            <span class="flex-1 px-2 whitespace-pre text-app-text/85">{line.text || " "}</span>
+                            <button
+                              class="shrink-0 px-1 text-app-muted opacity-0 group-hover:opacity-100 hover:text-app-accent"
+                              title="Insert this line into Result at cursor"
+                              onclick={() => insertLineIntoResult(line.text)}
+                            >
+                              <IconPlus class="size-3" />
+                            </button>
+                          </div>
+                        {/each}
+                      {:else}
+                        {@const choice = hunkChoices.get(seg.hunkId) ?? "unset"}
+                        {@const incomingPicked = choice === "theirs" || choice === "both-ot" || choice === "both-to"}
+                        <div class="border-y border-purple-800/50 bg-purple-950/20">
+                          <div class="flex items-center justify-between gap-1.5 border-b border-purple-900/40 bg-purple-950/40 px-2 py-0.5 text-[10px]">
+                            <span class="font-medium text-purple-300">Change #{seg.hunkId + 1}</span>
+                            <div class="flex items-center gap-1">
+                              <button
+                                class="rounded px-1.5 py-0.5 font-sans font-medium transition-colors {choice === 'theirs'
+                                  ? 'bg-purple-600 text-white'
+                                  : incomingPicked
+                                    ? 'bg-purple-800/70 text-purple-100'
+                                    : 'border border-purple-700/60 bg-app-panel text-purple-200 hover:bg-purple-900/60'}"
+                                onclick={() => chooseHunk(seg.hunkId, "theirs")}
+                              >
+                                {choice === "theirs" ? "✓ Incoming" : "Take Incoming"}
+                              </button>
+                              <button
+                                class="rounded px-1.5 py-0.5 font-sans transition-colors {choice === 'both-to'
+                                  ? 'bg-app-accent text-white'
+                                  : 'border border-app-border bg-app-panel text-app-muted hover:text-app-text'}"
+                                title="Take Incoming first, then Local"
+                                onclick={() => chooseHunk(seg.hunkId, "both-to")}
+                              >
+                                Both (I+L)
+                              </button>
+                            </div>
+                          </div>
+                          {#if seg.theirs.length === 0}
+                            <div class="px-3 py-1 text-[10px] text-app-muted italic">(no lines on incoming side)</div>
+                          {:else}
+                            {#each seg.theirs as line}
+                              <div class="group flex bg-purple-950/30 hover:bg-purple-900/35">
+                                <span class="w-10 shrink-0 select-none border-r border-purple-900/40 pr-2 text-right text-purple-400/70">
+                                  {line.num}
+                                </span>
+                                <span class="flex-1 px-2 whitespace-pre text-purple-100">{line.text || " "}</span>
+                                <button
+                                  class="shrink-0 px-1 text-purple-300 opacity-0 group-hover:opacity-100 hover:text-white"
+                                  title="Insert this line into Result at cursor"
+                                  onclick={() => insertLineIntoResult(line.text)}
+                                >
+                                  <IconPlus class="size-3" />
+                                </button>
+                              </div>
+                            {/each}
+                          {/if}
+                        </div>
+                      {/if}
+                    {/each}
+                  {/if}
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom: Live Editable Result -->
+            <div class="flex min-h-0 flex-[2] flex-col bg-app-bg">
+              <div class="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-app-border bg-app-panel px-3 text-[11px]">
+                <div class="flex items-center gap-2">
+                  <span class="font-medium text-app-text">Result (Editable Output)</span>
+                  {#if customEdited}
+                    <span class="rounded bg-app-hover px-1.5 py-0.5 text-[10px] text-app-muted">Custom edited</span>
+                  {/if}
+                  {#if dirty}
+                    <span class="size-2 rounded-full bg-amber-400" title="Unsaved changes"></span>
+                  {/if}
+                </div>
+                <div class="flex items-center gap-3">
+                  <span class="text-[11px] {hasAnyMarkers ? 'text-amber-400' : 'text-emerald-400'}">
+                    {markerCount > 0
+                      ? `${markerCount} conflict marker${markerCount === 1 ? "" : "s"} left`
+                      : hasAnyMarkers
+                        ? "Leftover conflict marker line detected"
+                        : "Ready to save"}
+                  </span>
+                  <button
+                    class="flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 {!hasAnyMarkers
+                      ? 'bg-emerald-600 hover:bg-emerald-500'
+                      : 'bg-app-accent hover:brightness-110'}"
+                    disabled={saving || resolving !== null}
+                    title="Save this Result as the resolved file and stage it (⌘S / Ctrl+S)"
+                    onclick={requestSave}
+                  >
+                    <IconSave class="size-3.5" />
+                    {saving
+                      ? "Saving..."
+                      : selectedResolved
+                        ? "Update & Save (⌘S)"
+                        : !hasAnyMarkers
+                          ? "Apply Result & Resolve (⌘S)"
+                          : "Save & Mark Resolved (⌘S)"}
+                  </button>
+                </div>
+              </div>
+
               <textarea
-                class="min-h-0 w-full flex-1 resize-none bg-app-bg p-3 font-mono text-xs leading-5 text-app-text outline-none"
+                class="min-h-0 w-full flex-1 resize-none bg-app-bg p-3 font-mono text-xs leading-5 text-app-text outline-none select-text"
                 spellcheck={false}
                 bind:value={editorContent}
                 bind:this={editorEl}
+                oninput={() => (customEdited = true)}
                 onkeydown={onEditorKeydown}
               ></textarea>
-              <div class="flex shrink-0 items-center gap-3 border-t border-app-border px-3 py-2">
-                <span class="text-[11px] {hasAnyMarkers ? 'text-amber-400' : 'text-emerald-400'}">
-                  {markerCount > 0
-                    ? `${markerCount} conflict marker${markerCount === 1 ? "" : "s"} left`
-                    : hasAnyMarkers
-                      ? "Leftover conflict marker line detected"
-                      : "No markers left"}
+
+              <div class="flex shrink-0 items-center justify-between gap-3 border-t border-app-border bg-app-panel px-3 py-1.5">
+                <span class="text-[11px] text-app-muted">
+                  Pick hunks above, insert individual lines (+), or edit freely here — then click Apply Result &amp; Resolve (⌘S).
                 </span>
-                {#if dirty}
-                  <span class="size-2 rounded-full bg-amber-400" title="Unsaved changes"></span>
-                {/if}
-                <button
-                  class="ml-auto flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
-                  disabled={saving || resolving !== null}
-                  title="Save the edited file and stage it as resolved (⌘S / Ctrl+S)"
-                  onclick={requestSave}
-                >
-                  <IconSave class="size-3.5" />
-                  {saving ? "Saving..." : "Save & Mark Resolved"}
-                </button>
               </div>
               {#if confirmSave}
                 <div class="flex shrink-0 items-center gap-2 border-t border-app-border bg-amber-950/40 px-3 py-1.5 text-xs text-amber-300">
@@ -969,7 +1198,7 @@
                   </button>
                 </div>
               {/if}
-            {/if}
+            </div>
           {/if}
         </div>
       {:else}

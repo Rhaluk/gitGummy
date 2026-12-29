@@ -152,18 +152,27 @@ func GetConflictFileDetail(repoPath, filePath string) (ConflictFileDetail, error
 	if err != nil {
 		return ConflictFileDetail{}, err
 	}
+	operation := detectOperation(dir)
+	if operation == OperationNone {
+		operation = OperationUnmerged
+	}
 	stages := entries[rel]
 	if len(stages) == 0 {
-		return ConflictFileDetail{}, fmt.Errorf("no conflict found for %q", rel)
+		if operation == OperationUnmerged || operation == OperationNone {
+			return ConflictFileDetail{}, fmt.Errorf("no conflict found for %q", rel)
+		}
+		// Already resolved and staged during an active merge/rebase/cherry-pick:
+		// reconstruct Ours (HEAD) and Theirs (theirsRef) so the user can still
+		// inspect differences or switch sides.
+		stages = stagesFromOperationRefs(dir, rel, operation)
+		if len(stages) == 0 {
+			return ConflictFileDetail{}, fmt.Errorf("no conflict found for %q", rel)
+		}
 	}
 
 	detail := ConflictFileDetail{}
 	detail.File = conflictFileFrom(dir, rel, stages, blobSizes(dir, []string{stages[1], stages[2], stages[3]}))
 
-	operation := detectOperation(dir)
-	if operation == OperationNone {
-		operation = OperationUnmerged
-	}
 	ref := theirsRef(operation)
 	detail.OursMeta = sideMeta(dir, stages[2], detail.File.OursSize, "HEAD", rel)
 	detail.TheirsMeta = sideMeta(dir, stages[3], detail.File.TheirsSize, ref, rel)
@@ -208,8 +217,27 @@ func ResolveConflictSide(repoPath, filePath, side string) error {
 		return err
 	}
 	stages := entries[rel]
+	operation := detectOperation(dir)
 	if len(stages) == 0 {
-		return fmt.Errorf("no conflict found for %q", rel)
+		if operation == OperationNone {
+			return fmt.Errorf("no conflict found for %q", rel)
+		}
+		ref := "HEAD"
+		if side == "theirs" {
+			ref = theirsRef(operation)
+		}
+		if ref == "" {
+			return fmt.Errorf("no conflict found for %q", rel)
+		}
+		var runErr error
+		if blobHashAt(dir, ref, rel) == "" {
+			_, runErr = runGit(dir, "rm", "-f", "--", rel)
+		} else if _, err := runGit(dir, "checkout", ref, "--", rel); err != nil {
+			runErr = err
+		} else {
+			_, runErr = runGit(dir, "add", "--", rel)
+		}
+		return repoErr(dir, runErr)
 	}
 
 	stage := 2
@@ -245,7 +273,7 @@ func SaveConflictResolution(repoPath, filePath, content string) error {
 	if err != nil {
 		return err
 	}
-	if len(entries[rel]) == 0 {
+	if len(entries[rel]) == 0 && detectOperation(dir) == OperationNone {
 		return fmt.Errorf("no conflict found for %q", rel)
 	}
 	abs := filepath.Join(dir, filepath.FromSlash(rel))
@@ -622,6 +650,31 @@ func theirsRef(operation string) string {
 		return "REBASE_HEAD"
 	}
 	return ""
+}
+
+func blobHashAt(dir, ref, rel string) string {
+	if ref == "" {
+		return ""
+	}
+	out, err := runGit(dir, "rev-parse", "-q", "--verify", ref+":"+rel)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func stagesFromOperationRefs(dir, rel, operation string) map[int]string {
+	stages := map[int]string{}
+	if h := blobHashAt(dir, "HEAD", rel); h != "" {
+		stages[2] = h
+	}
+	if h := blobHashAt(dir, theirsRef(operation), rel); h != "" {
+		stages[3] = h
+	}
+	if len(stages) == 0 {
+		return nil
+	}
+	return stages
 }
 
 // conflictLabels builds the human-readable "ours"/"theirs" labels shown in the
