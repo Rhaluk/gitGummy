@@ -11,6 +11,7 @@
     LfsTrackedFile,
   } from "../../../bindings/gitgummy/internal/git/models";
   import { folderName } from "../format";
+  import { BUILTIN_LFS_PRESETS, type LfsPreset } from "../lfsPresets";
 
   import IconAlertTriangle from "~icons/lucide/alert-triangle";
   import IconCheck from "~icons/lucide/check";
@@ -30,7 +31,6 @@
 
   type LfsFilter = "all" | "downloaded" | "pointer";
   type StatusTone = "ok" | "warn" | "danger" | "neutral";
-  type LfsPreset = { id: string; label: string; patterns: string[] };
   type RunOptions = {
     refresh?: boolean;
     dataChanged?: boolean;
@@ -49,35 +49,12 @@
     { id: "pointer", label: "Pointer Only", title: "Show files that are still 130-byte LFS pointers" },
   ];
 
-  // Exact pattern packs from the plan; only missing patterns are sent to LfsTrackPatterns.
-  const LFS_PRESETS: LfsPreset[] = [
-    {
-      id: "3d",
-      label: "3D Assets",
-      patterns: ["*.blend", "*.fbx", "*.glb", "*.obj", "*.usd*", "*.ma", "*.mb", "*.max", "*.c4d"],
-    },
-    {
-      id: "design",
-      label: "Design & Textures",
-      patterns: ["*.psd", "*.psb", "*.ai", "*.tga", "*.exr", "*.hdr", "*.tif*"],
-    },
-    {
-      id: "engines",
-      label: "Game Engines",
-      patterns: ["*.uasset", "*.umap", "*.unity", "*.pak"],
-    },
-    {
-      id: "media",
-      label: "Audio & Video",
-      patterns: ["*.wav", "*.aiff", "*.mp4", "*.mov"],
-    },
-  ];
-
   let {
     repoPath,
     isMac = true,
     active = true,
     revision = 0,
+    customPresets = [],
     onClose,
     onOpenGitattributes,
     onOpenSettings,
@@ -89,6 +66,8 @@
     isMac?: boolean;
     active?: boolean;
     revision?: number;
+    /** User-created presets from Settings → Git LFS. */
+    customPresets?: LfsPreset[];
     onClose: () => void;
     onOpenGitattributes: () => void;
     onOpenSettings: () => void;
@@ -140,6 +119,18 @@
   const largeUntracked = $derived(lfsState?.largeUntracked ?? []);
   const trackedSet = $derived(new Set(patterns));
   const repoName = $derived(folderName(repoPath));
+  // Built-in packs plus the user's own presets. Custom ids are namespaced so a
+  // stale or colliding id from settings can never break the keyed preset list.
+  const presets = $derived.by(() => {
+    const custom = customPresets
+      .filter((preset) => Boolean(preset?.label) && (preset?.patterns?.length ?? 0) > 0)
+      .map((preset) => ({
+        id: `custom:${preset.id}`,
+        label: preset.label,
+        patterns: preset.patterns,
+      }));
+    return [...BUILTIN_LFS_PRESETS, ...custom];
+  });
 
   const totalCount = $derived(files.length);
   const downloadedCount = $derived(files.filter((f) => f.downloaded).length);
@@ -654,7 +645,7 @@
   // Files and their LFS state change with HEAD, staged patterns or a new repo,
   // so the expanded preset is re-read whenever the app reports a revision.
   function reloadExpandedPreset(force = true) {
-    const preset = LFS_PRESETS.find((entry) => entry.id === expandedPreset);
+    const preset = presets.find((entry) => entry.id === expandedPreset);
     if (preset) void loadPresetPreview(preset, force);
   }
 
@@ -912,6 +903,17 @@
 
   $effect(() => {
     if (selectAllEl) selectAllEl.indeterminate = someVisibleSelected;
+  });
+
+  // Editing, adding or removing a custom preset in Settings changes both the
+  // preset list and what its preview should show.
+  $effect(() => {
+    void customPresets;
+    untrack(() => {
+      presetPreviews = {};
+      const preset = presets.find((entry) => entry.id === expandedPreset);
+      if (preset) void loadPresetPreview(preset, true);
+    });
   });
 
   onMount(() => {
@@ -1396,10 +1398,10 @@
                     <span class="text-[10px] font-semibold tracking-wider text-app-muted uppercase">
                       Quick presets
                     </span>
-                    <span class="text-[10px] text-app-muted">Adds only missing patterns</span>
+                    <span class="text-[10px] text-app-muted">Create your own in Settings → Git LFS</span>
                   </div>
                   <div class="flex flex-col gap-1.5">
-                    {#each LFS_PRESETS as preset (preset.id)}
+                    {#each presets as preset (preset.id)}
                       {@const missing = preset.patterns.filter((p) => !trackedSet.has(p))}
                       {@const presetBusy = busy[`preset:${preset.id}`]}
                       {@const preview = previewFor(preset.id)}
@@ -1423,6 +1425,14 @@
                                 : ''}"
                             />
                             <span class="truncate font-medium">{preset.label}</span>
+                            {#if preset.id.startsWith("custom:")}
+                              <span
+                                class="shrink-0 rounded bg-app-accent/15 px-1 text-[9px] font-medium text-app-accent"
+                                title="Custom preset, managed in Settings → Git LFS"
+                              >
+                                Custom
+                              </span>
+                            {/if}
                             <span class="shrink-0 font-mono text-[10px] text-app-muted">
                               {preset.patterns.length}
                             </span>

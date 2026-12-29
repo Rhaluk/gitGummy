@@ -1362,6 +1362,7 @@
               {isMac}
               active={activeView === "lfs"}
               revision={lfsRevision}
+              customPresets={settings.lfsPresets ?? []}
               onClose={closeLfs}
               onOpenGitattributes={() => openConfigFile(".gitattributes")}
               onOpenSettings={() => openSettings("lfs")}

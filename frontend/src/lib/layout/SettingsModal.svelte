@@ -12,6 +12,15 @@
     type AppSettings,
     type ShortcutId,
   } from "../settings";
+  import {
+    MAX_CUSTOM_PRESETS,
+    MAX_PRESET_LABEL_LENGTH,
+    MAX_PRESET_PATTERNS,
+    createPresetId,
+    isValidPresetPattern,
+    parsePresetPatterns,
+    type LfsPreset,
+  } from "../lfsPresets";
   import IconX from "~icons/lucide/x";
   import IconPalette from "~icons/lucide/palette";
   import IconKeyboard from "~icons/lucide/keyboard";
@@ -21,6 +30,9 @@
   import IconRotateCcw from "~icons/lucide/rotate-ccw";
   import IconUserPlus from "~icons/lucide/user-plus";
   import IconCheck from "~icons/lucide/check";
+  import IconPlus from "~icons/lucide/plus";
+  import IconTrash from "~icons/lucide/trash-2";
+  import IconPencil from "~icons/lucide/pencil";
   import IconGitHub from "~icons/codicon/github-inverted";
   import IconHardDrive from "~icons/lucide/hard-drive";
   import IconRefresh from "~icons/lucide/refresh-cw";
@@ -76,6 +88,14 @@
   let lfsPruneDays = $state(3);
   let lfsLoadSeq = 0;
 
+  // Custom LFS presets live in AppSettings (localStorage); this inline form adds
+  // or edits one without a nested modal.
+  let editingPresetId = $state<string | null>(null);
+  let presetLabel = $state("");
+  let presetPatterns = $state("");
+  let presetError = $state("");
+  const customPresets = $derived(settings.lfsPresets ?? []);
+
   $effect(() => {
     activeTab = initialTab;
   });
@@ -126,7 +146,84 @@
   function resetAllSettings() {
     shortcutError = "";
     recordingId = null;
-    onChange(cloneDefaults());
+    cancelPresetEdit();
+    // Custom LFS presets are user content, not a preference: keep them when
+    // resetting the remaining settings to their defaults.
+    onChange({ ...cloneDefaults(), lfsPresets: settings.lfsPresets ?? [] });
+  }
+
+  function startAddPreset() {
+    editingPresetId = "";
+    presetLabel = "";
+    presetPatterns = "";
+    presetError = "";
+  }
+
+  function startEditPreset(preset: LfsPreset) {
+    editingPresetId = preset.id;
+    presetLabel = preset.label;
+    presetPatterns = preset.patterns.join(", ");
+    presetError = "";
+  }
+
+  function cancelPresetEdit() {
+    editingPresetId = null;
+    presetLabel = "";
+    presetPatterns = "";
+    presetError = "";
+  }
+
+  function savePreset() {
+    presetError = "";
+    const label = presetLabel.trim().slice(0, MAX_PRESET_LABEL_LENGTH);
+    if (!label) {
+      presetError = "Give the preset a name.";
+      return;
+    }
+    const patterns = parsePresetPatterns(presetPatterns);
+    if (patterns.length === 0) {
+      presetError = "Add at least one pattern, for example *.glb or *.uasset.";
+      return;
+    }
+    const invalid = patterns.find((pattern) => !isValidPresetPattern(pattern));
+    if (invalid) {
+      presetError = `"${invalid}" is not a valid pattern. Use a glob like *.fbx (no spaces, must not start with -).`;
+      return;
+    }
+    if (patterns.length > MAX_PRESET_PATTERNS) {
+      presetError = `A preset can hold at most ${MAX_PRESET_PATTERNS} patterns.`;
+      return;
+    }
+    const duplicateLabel = customPresets.some(
+      (preset) =>
+        preset.id !== editingPresetId && preset.label.trim().toLowerCase() === label.toLowerCase(),
+    );
+    if (duplicateLabel) {
+      presetError = `Another preset is already named "${label}".`;
+      return;
+    }
+
+    if (editingPresetId) {
+      update({
+        lfsPresets: customPresets.map((preset) =>
+          preset.id === editingPresetId ? { ...preset, label, patterns } : preset,
+        ),
+      });
+    } else {
+      if (customPresets.length >= MAX_CUSTOM_PRESETS) {
+        presetError = `You can keep at most ${MAX_CUSTOM_PRESETS} custom presets.`;
+        return;
+      }
+      update({
+        lfsPresets: [...customPresets, { id: createPresetId(), label, patterns }],
+      });
+    }
+    cancelPresetEdit();
+  }
+
+  function removePreset(id: string) {
+    if (editingPresetId === id) cancelPresetEdit();
+    update({ lfsPresets: customPresets.filter((preset) => preset.id !== id) });
   }
 
   function clampLfs(value: number, min: number, max: number, fallback: number): number {
@@ -745,6 +842,156 @@
                 Could not load Git LFS settings.
               </div>
             {/if}
+
+            <div class="border-t border-app-border pt-4">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h3 class="text-sm font-semibold text-app-text">Custom LFS Presets</h3>
+                  <p class="mt-0.5 text-xs text-app-muted">
+                    Your own tracking packs, shown beside the built-in presets in the Git LFS manager.
+                    Each preset is a named list of extensions such as
+                    <span class="font-mono text-app-text">*.glb, *.fbx</span>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={editingPresetId !== null || customPresets.length >= MAX_CUSTOM_PRESETS}
+                  title="Create a new LFS preset"
+                  onclick={startAddPreset}
+                >
+                  <IconPlus class="size-3.5" />
+                  <span>New Preset</span>
+                </button>
+              </div>
+
+              {#if editingPresetId !== null}
+                <form
+                  class="mt-3 space-y-2.5 rounded border border-app-border bg-app-bg/50 p-3"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    savePreset();
+                  }}
+                >
+                  <div>
+                    <label
+                      class="mb-1 block text-[11px] font-medium text-app-muted"
+                      for="lfs-preset-label"
+                    >
+                      Preset name
+                    </label>
+                    <input
+                      id="lfs-preset-label"
+                      type="text"
+                      bind:value={presetLabel}
+                      maxlength={MAX_PRESET_LABEL_LENGTH}
+                      placeholder="e.g. Unreal Source Assets"
+                      spellcheck="false"
+                      autocomplete="off"
+                      class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      class="mb-1 block text-[11px] font-medium text-app-muted"
+                      for="lfs-preset-patterns"
+                    >
+                      Patterns
+                    </label>
+                    <input
+                      id="lfs-preset-patterns"
+                      type="text"
+                      bind:value={presetPatterns}
+                      placeholder="*.fbx, *.glb, *.uasset"
+                      spellcheck="false"
+                      autocomplete="off"
+                      class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                    />
+                    <p class="mt-1 text-[10px] text-app-muted">
+                      Separate patterns with commas or spaces. Glob wildcards are supported
+                      (<span class="font-mono text-app-text">*.usd*</span>,
+                      <span class="font-mono text-app-text">*.tif*</span>).
+                    </p>
+                  </div>
+                  {#if presetError}
+                    <div class="rounded border border-red-900/60 bg-red-950/30 px-2.5 py-1.5 text-[11px] text-red-300">
+                      {presetError}
+                    </div>
+                  {/if}
+                  <div class="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      class="rounded border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+                      onclick={cancelPresetEdit}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      class="inline-flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+                    >
+                      <IconCheck class="size-3.5" />
+                      <span>{editingPresetId ? "Save Preset" : "Create Preset"}</span>
+                    </button>
+                  </div>
+                </form>
+              {/if}
+
+              {#if customPresets.length === 0}
+                {#if editingPresetId === null}
+                  <div
+                    class="mt-3 rounded border border-dashed border-app-border bg-app-bg/40 px-3 py-4 text-center text-[11px] leading-relaxed text-app-muted"
+                  >
+                    No custom presets yet. Click <span class="text-app-text">New Preset</span> to bundle your
+                    own extensions for one-click LFS tracking.
+                  </div>
+                {/if}
+              {:else}
+                <div class="mt-3 space-y-1.5">
+                  {#each customPresets as preset (preset.id)}
+                    <div
+                      class="rounded border border-app-border bg-app-bg/50 px-3 py-2"
+                      class:opacity-60={editingPresetId !== null && editingPresetId !== preset.id}
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="truncate text-xs font-medium text-app-text" title={preset.label}>
+                            {preset.label}
+                          </div>
+                          <div class="mt-0.5 font-mono text-[10px] leading-relaxed break-words text-app-muted">
+                            {preset.patterns.join(", ")}
+                          </div>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            class="rounded border border-app-border bg-app-panel px-2 py-1 text-[11px] font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={editingPresetId !== null}
+                            title="Edit this preset"
+                            onclick={() => startEditPreset(preset)}
+                          >
+                            <IconPencil class="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            class="rounded border border-app-border px-2 py-1 text-[11px] text-red-300 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={editingPresetId !== null}
+                            title="Delete this preset"
+                            onclick={() => removePreset(preset.id)}
+                          >
+                            <IconTrash class="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+                <p class="mt-2 text-[10px] text-app-muted">
+                  Custom presets are saved on this computer with your app settings. Built-in presets stay
+                  unchanged.
+                </p>
+              {/if}
+            </div>
           </div>
         {:else if activeTab === "notifications"}
           <div class="space-y-4">

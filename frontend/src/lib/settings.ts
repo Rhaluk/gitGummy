@@ -1,3 +1,5 @@
+import { normalizeCustomPresets, type LfsPreset } from "./lfsPresets";
+
 export type ShortcutId =
   | "search"
   | "toggleTerminal"
@@ -78,6 +80,8 @@ export type AppSettings = {
   showToasts: boolean;
   notificationPollSeconds: number;
   shortcuts: Record<ShortcutId, ShortcutBinding>;
+  /** User-created Git LFS tracking presets, shown beside the built-in packs. */
+  lfsPresets: LfsPreset[];
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -88,6 +92,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showToasts: true,
   notificationPollSeconds: 60,
   shortcuts: { ...DEFAULT_SHORTCUTS },
+  lfsPresets: [],
 };
 
 const STORAGE_KEY = "gitgummy.settings.v1";
@@ -143,6 +148,7 @@ export function loadSettings(): AppSettings {
       showToasts: typeof parsed.showToasts === "boolean" ? parsed.showToasts : DEFAULT_SETTINGS.showToasts,
       notificationPollSeconds: poll,
       shortcuts,
+      lfsPresets: normalizeCustomPresets(parsed.lfsPresets),
     };
   } catch {
     return cloneDefaults();
@@ -162,7 +168,11 @@ export function cloneDefaults(): AppSettings {
   for (const meta of SHORTCUT_METAS) {
     shortcuts[meta.id] = { ...DEFAULT_SHORTCUTS[meta.id] };
   }
-  return { ...DEFAULT_SETTINGS, shortcuts };
+  return {
+    ...DEFAULT_SETTINGS,
+    shortcuts,
+    lfsPresets: DEFAULT_SETTINGS.lfsPresets.map((preset) => ({ ...preset, patterns: [...preset.patterns] })),
+  };
 }
 
 const CODE_TO_KEY: Record<string, string> = {
