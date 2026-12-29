@@ -4,6 +4,11 @@
 export type {
     CommitFile,
     FileChange,
+    LfsGlobalConfig,
+    LfsLargeUntrackedFile,
+    LfsPruneResult,
+    LfsRepoState,
+    LfsTrackedFile,
     PathSuggestion,
     Ref,
     RefsInfo,

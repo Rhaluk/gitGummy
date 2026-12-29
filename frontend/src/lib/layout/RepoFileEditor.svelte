@@ -20,6 +20,7 @@
   import IconPanelClose from "~icons/lucide/panel-bottom-close";
   import IconPanelOpen from "~icons/lucide/panel-bottom-open";
   import IconChevronDown from "~icons/lucide/chevron-down";
+  import IconHardDrive from "~icons/lucide/hard-drive";
 
   let {
     repoPath,
@@ -30,6 +31,7 @@
     defaultPanelOpen = true,
     onDirtyChange,
     onSaved,
+    onManageLfs,
   }: {
     repoPath: string;
     fileName: string;
@@ -39,6 +41,7 @@
     defaultPanelOpen?: boolean;
     onDirtyChange?: (dirty: boolean) => void;
     onSaved?: () => void;
+    onManageLfs?: () => void;
   } = $props();
 
   const saveShortcut = $derived(formatShortcut(shortcuts.editorSave, isMac));
@@ -791,6 +794,18 @@
         <IconRefresh class="size-3.5 shrink-0" />
         <span class="hidden @[500px]:inline">Refresh</span>
       </button>
+
+      {#if fileName === ".gitattributes" && onManageLfs}
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+          use:tooltip={{ label: "Manage Git LFS tracking" }}
+          onclick={() => onManageLfs?.()}
+        >
+          <IconHardDrive class="size-3.5 shrink-0" />
+          <span class="hidden @[560px]:inline">Manage Git LFS</span>
+        </button>
+      {/if}
 
       {#if dirty}
         <button
