@@ -8,6 +8,7 @@
   import IconChevronDown from "~icons/lucide/chevron-down";
   import IconPlus from "~icons/lucide/plus";
   import IconMinus from "~icons/lucide/minus";
+  import IconAlertTriangle from "~icons/lucide/alert-triangle";
 
   let {
     repoPath,
@@ -15,6 +16,7 @@
     onClose,
     activeKey,
     onOpenFile,
+    onOpenConflicts,
     onStatusChanged,
     onCommitted,
   }: {
@@ -24,6 +26,8 @@
     activeKey: string;
     /** area: "staged", "unstaged" or "untracked". */
     onOpenFile: (path: string, area: string) => void;
+    /** Opens the merge conflicts view, optionally with this file pre-selected. */
+    onOpenConflicts: (path: string) => void;
     /** Re-read the working tree status after staging or unstaging. */
     onStatusChanged: () => Promise<void>;
     /** Called after a successful commit; with push set, the caller pushes next. */
@@ -117,15 +121,31 @@
   }
 
   // A file can be in both lists: part of its changes staged, part not.
-  type Entry = { path: string; origPath: string; code: string; area: "staged" | "unstaged" | "untracked" };
+  type Entry = {
+    path: string;
+    origPath: string;
+    code: string;
+    area: "staged" | "unstaged" | "untracked" | "conflict";
+  };
+
+  // Git's unmerged porcelain codes (UU, AA, DD, AU, UA, DU, UD): these files
+  // belong to the conflicts section, never to the staged/unstaged lists.
+  const CONFLICT_CODES = new Set(["UU", "AA", "DD", "AU", "UA", "DU", "UD"]);
+  const isConflictEntry = (f: { index: string; worktree: string }) => CONFLICT_CODES.has(f.index + f.worktree);
+  const conflictedFiles = $derived(
+    (work?.files ?? [])
+      .filter(isConflictEntry)
+      .map((f): Entry => ({ path: f.path, origPath: f.origPath, code: f.index + f.worktree, area: "conflict" })),
+  );
+  const conflictedCount = $derived(conflictedFiles.length);
   const stagedList = $derived(
     (work?.files ?? [])
-      .filter((f) => f.index !== " " && f.index !== "?")
+      .filter((f) => f.index !== " " && f.index !== "?" && !isConflictEntry(f))
       .map((f): Entry => ({ path: f.path, origPath: f.origPath, code: f.index, area: "staged" })),
   );
   const unstagedList = $derived(
     (work?.files ?? [])
-      .filter((f) => f.worktree !== " ")
+      .filter((f) => f.worktree !== " " && !isConflictEntry(f))
       .map(
         (f): Entry =>
           f.worktree === "?"
@@ -186,7 +206,8 @@
   type VirtualRow =
     | { kind: "header"; id: string; title: string; count: number; actionLabel: string; action: () => void }
     | { kind: "empty"; id: string }
-    | { kind: "file"; id: string; entry: Entry };
+    | { kind: "file"; id: string; entry: Entry }
+    | { kind: "conflict"; id: string; entry: Entry };
 
   const ROW_H = 28;
   const OVERSCAN = 15;
@@ -195,6 +216,17 @@
 
   const virtualRows = $derived.by((): VirtualRow[] => {
     const out: VirtualRow[] = [];
+    if (conflictedFiles.length > 0) {
+      out.push({
+        kind: "header",
+        id: "hdr:conflicts",
+        title: "Conflicts",
+        count: conflictedFiles.length,
+        actionLabel: "Resolve Conflicts...",
+        action: () => onOpenConflicts(""),
+      });
+      for (const e of conflictedFiles) out.push({ kind: "conflict", id: `f:conflict:${e.path}`, entry: e });
+    }
     out.push({
       kind: "header",
       id: "hdr:unstaged",
@@ -277,6 +309,21 @@
     </div>
   {/snippet}
 
+  {#snippet conflictRow(e: Entry)}
+    <div class="group flex items-center bg-amber-950/20 hover:bg-app-hover" style="height: {ROW_H}px">
+      <button
+        class="flex h-full min-w-0 flex-1 items-center gap-2 pl-3 text-left text-xs"
+        title={e.path}
+        onclick={() => onOpenConflicts(e.path)}
+      >
+        <span class="w-3 shrink-0 text-center font-mono font-semibold text-amber-400">U</span>
+        <span class="shrink-0 text-app-text">{baseName(e.path)}</span>
+        <span class="min-w-0 truncate text-app-muted">{dirName(e.path)}</span>
+      </button>
+      <span class="shrink-0 pr-2 text-[10px] font-medium tracking-wide text-amber-500 uppercase">Conflict</span>
+    </div>
+  {/snippet}
+
   {#if !hasChanges}
     <div class="flex flex-1 items-center justify-center text-sm text-app-muted">Working tree clean</div>
   {:else}
@@ -307,6 +354,8 @@
               <div class="flex items-center px-3 text-[11px] text-app-muted/70" style="height: {ROW_H}px">
                 Nothing here
               </div>
+            {:else if row.kind === "conflict"}
+              {@render conflictRow(row.entry)}
             {:else}
               {@render fileRow(row.entry)}
             {/if}
@@ -327,6 +376,21 @@
         void commit();
       }}
     >
+      {#if conflictedCount > 0}
+        <div class="flex items-center gap-2 rounded border border-amber-800 bg-amber-950/40 px-2.5 py-1.5 text-xs text-amber-300">
+          <IconAlertTriangle class="size-3.5 shrink-0" />
+          <span class="min-w-0 flex-1">
+            {conflictedCount} unresolved {conflictedCount === 1 ? "conflict" : "conflicts"} — resolve them before committing.
+          </span>
+          <button
+            type="button"
+            class="shrink-0 rounded border border-amber-700 bg-amber-900/50 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-900"
+            onclick={() => onOpenConflicts("")}
+          >
+            Resolve Conflicts...
+          </button>
+        </div>
+      {/if}
       <input
         class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
         placeholder="Commit message"
@@ -353,7 +417,7 @@
         <button
           type="submit"
           class="flex-1 rounded-l bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
-          disabled={!summary.trim() || committing}
+          disabled={!summary.trim() || committing || conflictedCount > 0}
           title={modes.find((m) => m.id === mode)?.hint}
         >
           {committing ? busyLabel : actionLabel}
