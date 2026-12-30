@@ -18,6 +18,14 @@ type WorkingStatus struct {
 	Staged    int `json:"staged"`
 	Unstaged  int `json:"unstaged"`
 	Untracked int `json:"untracked"`
+	// Conflicted counts files with unresolved merge conflicts. They are not
+	// counted as Staged or Unstaged: git's unmerged entries (UU, AA, DD, AU,
+	// UA, DU, UD) touch both sides at once.
+	Conflicted int `json:"conflicted"`
+	// Operation is the merge-like operation in progress: "", "merge",
+	// "rebase", "cherry-pick" or "unmerged" (conflict entries left without an
+	// operation, e.g. by `git stash pop`).
+	Operation string `json:"operation"`
 	// Files lists every changed file in git's output order.
 	Files []FileChange `json:"files"`
 }
@@ -52,7 +60,22 @@ func GetWorkingStatus(repoPath string) (WorkingStatus, error) {
 		}
 		return WorkingStatus{}, fmt.Errorf("git status failed: %w", err)
 	}
-	return parseStatus(stdout.String()), nil
+	st := parseStatus(stdout.String())
+	st.Operation = currentOperation(resolved, st.Conflicted)
+	return st, nil
+}
+
+// currentOperation reports the merge-like operation in progress in dir. When
+// conflict entries exist without one (a stash pop, for example) it reports
+// "unmerged", which is still an operation the UI must treat specially.
+func currentOperation(dir string, conflicted int) string {
+	if op := detectOperation(dir); op != "" {
+		return op
+	}
+	if conflicted > 0 {
+		return OperationUnmerged
+	}
+	return OperationNone
 }
 
 func parseStatus(out string) WorkingStatus {
@@ -75,6 +98,11 @@ func parseStatus(out string) WorkingStatus {
 		switch {
 		case x == '?' && y == '?':
 			st.Untracked++
+		case isUnmergedPair(x, y):
+			// Unmerged entries (UU, AA, DD, AU, UA, DU, UD) are conflicts,
+			// not ordinary staged or unstaged changes: counting them on both
+			// sides would show the same file twice.
+			st.Conflicted++
 		default:
 			if x != ' ' {
 				st.Staged++
@@ -85,6 +113,20 @@ func parseStatus(out string) WorkingStatus {
 		}
 	}
 	return st
+}
+
+// isUnmergedPair reports whether git's two-letter porcelain status codes
+// describe an unresolved merge conflict: UU, AA, DD, AU, UA, DU or UD.
+func isUnmergedPair(x, y byte) bool {
+	switch x {
+	case 'U':
+		return y == 'U' || y == 'A' || y == 'D'
+	case 'A':
+		return y == 'A' || y == 'U'
+	case 'D':
+		return y == 'D' || y == 'U'
+	}
+	return false
 }
 
 const maxDiffBytes = 256 * 1024

@@ -37,11 +37,13 @@
   import ReleasesView from "./lib/layout/ReleasesView.svelte";
   import LfsView from "./lib/layout/LfsView.svelte";
   import StashPanel from "./lib/layout/StashPanel.svelte";
+  import MergeConflictsView from "./lib/layout/MergeConflictsView.svelte";
   import IconX from "~icons/lucide/x";
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
   import IconPackage from "~icons/lucide/package";
   import IconHardDrive from "~icons/lucide/hard-drive";
+  import IconGitMerge from "~icons/lucide/git-merge";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
   import GitHubAuthModal from "./lib/layout/GitHubAuthModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
@@ -120,6 +122,94 @@
   // tracking changes, and the affected view re-reads on its next activation.
   let lfsRevision = $state(0);
   let gitattributesRevision = $state(0);
+
+  // ---- Merge conflicts screen. ----
+  let conflictsOpen = $state(false);
+  let conflictFocusPath = $state("");
+  let conflictFocusSeq = $state(0);
+  // Set when a push was rejected because the remote is ahead: the error band
+  // then offers the one-click "Pull & Resolve" bridge.
+  let pushErrorAction = $state<{ label: string; run: () => void } | null>(null);
+  const conflictedCount = $derived(work?.conflicted ?? 0);
+  // True while a merge/rebase/cherry-pick is still waiting to be completed
+  // even after every conflicted file has been resolved and staged.
+  const conflictOperationActive = $derived(!!work?.operation && work.operation !== "unmerged");
+  const showConflictsTab = $derived(conflictsOpen || conflictedCount > 0 || conflictOperationActive);
+
+  function openConflicts(path = "") {
+    if (!repoPath) return;
+    conflictFocusPath = path;
+    if (path) conflictFocusSeq++;
+    conflictsOpen = true;
+    activeView = "conflicts";
+  }
+
+  function closeConflicts() {
+    conflictsOpen = false;
+    conflictFocusPath = "";
+    if (activeView === "conflicts") {
+      const fallbackCfg = configTabs[configTabs.length - 1];
+      activeView =
+        diffTabs[diffTabs.length - 1]?.key ??
+        (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : lfsOpen ? "lfs" : "history");
+    }
+  }
+
+  // Reload the graph and working status after a merge completed or aborted.
+  async function refreshAfterConflicts() {
+    const path = repoPath;
+    if (!path) return;
+    await loadGraph(path);
+    await refreshWork();
+  }
+
+  // A pull or stash pop that stopped on conflicts still changed the working
+  // tree: reload it and hand the user the conflicts screen instead of leaving
+  // a raw git error behind.
+  async function revealConflictsIfAny() {
+    const path = repoPath;
+    if (!path) return;
+    await loadGraph(path).catch(() => {});
+    await refreshWork();
+    if ((work?.conflicted ?? 0) > 0) openConflicts();
+  }
+
+  // Mirrors git.IsNonFastForwardError: a push rejected because the remote has
+  // commits the local branch lacks gets the Pull & Resolve bridge.
+  function isNonFastForwardMessage(msg: string): boolean {
+    const m = msg.toLowerCase();
+    return m.includes("non-fast-forward") || m.includes("fetch first") || m.includes("[rejected]");
+  }
+
+  // The push-rejected bridge: pull the remote changes; a clean merge pushes
+  // right away, conflicts open the Merge Conflicts screen.
+  async function pullAndResolve(remote: string) {
+    if (!repoPath || syncing) return;
+    const path = repoPath;
+    pushErrorAction = null;
+    syncing = true;
+    syncNote = `Pulling from ${remote}...`;
+    error = "";
+    try {
+      await GitService.PullRepo(path, remote);
+      syncNote = `Pushing to ${remote}...`;
+      await GitService.PushRepo(path, remote);
+      syncNote = `Pulled from ${remote} and pushed`;
+      recordActivity("success", `Pulled from ${remote} and pushed`);
+      await loadGraph(path);
+      await refreshWork();
+    } catch (err) {
+      syncNote = "";
+      const msg = err instanceof Error ? err.message : String(err);
+      error = msg;
+      recordActivity("error", "Pull & Resolve failed", { detail: msg });
+      await loadGraph(path).catch(() => {});
+      await refreshWork();
+      if ((work?.conflicted ?? 0) > 0) openConflicts();
+    } finally {
+      syncing = false;
+    }
+  }
 
   function openReleases() {
     if (!repoPath) return;
@@ -636,6 +726,9 @@
     releasesOpen = false;
     lfsOpen = false;
     activeView = "history";
+    conflictsOpen = false;
+    conflictFocusPath = "";
+    pushErrorAction = null;
     commits = [];
     work = null;
     remotes = [];
@@ -849,6 +942,9 @@
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
       recordActivity("error", `Pull failed${pullRemote ? ` (${pullRemote})` : ""}`, { detail: error });
+      // A conflicted pull leaves the merge state in the working tree; surface
+      // the conflicts screen instead of only the raw git error.
+      await revealConflictsIfAny();
     } finally {
       syncing = false;
     }
@@ -878,6 +974,8 @@
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
       recordActivity("error", note.replace(/\.\.\.$/, " failed"), { detail: error, repo: targetRepoName });
+      // Stash apply/pop can stop on conflicts; reveal the conflicts screen.
+      await revealConflictsIfAny();
       return false;
     } finally {
       syncing = false;
@@ -1043,6 +1141,7 @@
     syncing = true;
     syncNote = `Pushing to ${remote}...`;
     error = "";
+    pushErrorAction = null;
     try {
       const out = await GitService.PushRepo(repoPath, remote);
       const summary = out ? out.split("\n")[0] : `Pushed to ${remote}`;
@@ -1053,7 +1152,14 @@
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
-      recordActivity("error", `Push to ${remote} failed`, { detail: error });
+      if (isNonFastForwardMessage(error)) {
+        // The remote has new changes: offer the Pull & Resolve bridge instead
+        // of a dead-end error.
+        pushErrorAction = { label: "Pull & Resolve", run: () => void pullAndResolve(remote) };
+        recordActivity("error", `Push to ${remote} rejected — the remote has new changes`, { detail: error });
+      } else {
+        recordActivity("error", `Push to ${remote} failed`, { detail: error });
+      }
     } finally {
       syncing = false;
     }
@@ -1259,7 +1365,7 @@
       onDeleteTag={deleteTag}
     />
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {#if releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0}
+      {#if releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0 || showConflictsTab}
         <div class="flex h-9 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
           <button
             class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
@@ -1269,6 +1375,23 @@
           >
             <IconHistory class="size-3.5" />History
           </button>
+          {#if showConflictsTab}
+            <div
+              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'conflicts'
+                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
+                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
+            >
+              <button class="flex items-center gap-1.5" onclick={() => openConflicts()} title="Merge conflicts">
+                <IconGitMerge class="size-3.5 shrink-0 {conflictedCount > 0 ? 'text-amber-400' : 'text-app-accent'}" />
+                <span>Conflicts{conflictedCount > 0 ? ` (${conflictedCount})` : ""}</span>
+              </button>
+              {#if conflictedCount === 0 && !conflictOperationActive}
+                <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={closeConflicts}>
+                  <IconX class="size-3" />
+                </button>
+              {/if}
+            </div>
+          {/if}
           {#if releasesOpen}
             <div
               class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'releases'
@@ -1410,7 +1533,29 @@
           <DiffTabView {repoPath} source={activeDiff.source} {work} />
         {/key}
       {/if}
-      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' || activeView === 'lfs' ? 'hidden' : 'flex'}">
+      {#if repoPath && conflictsOpen}
+        <div class="min-h-0 min-w-0 flex-1 {activeView === 'conflicts' ? 'flex' : 'hidden'}">
+          {#key repoPath}
+            <MergeConflictsView
+              {repoPath}
+              {isMac}
+              active={activeView === "conflicts"}
+              initialPath={conflictFocusPath}
+              focusSeq={conflictFocusSeq}
+              pushRemote={pushRemote || remotes[0] || ""}
+              onClose={closeConflicts}
+              onRefresh={refreshAfterConflicts}
+              onWorkChanged={refreshWork}
+              onActivity={(level, title, detail) => recordActivity(level, title, { detail })}
+            />
+          {/key}
+        </div>
+      {/if}
+      <div
+        class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' || activeView === 'lfs' || activeView === 'conflicts'
+          ? 'hidden'
+          : 'flex'}"
+      >
     {#key repoPath}
     <CommitList
       bind:this={commitList}
@@ -1422,6 +1567,8 @@
       {branch}
       {loading}
       {error}
+      errorActionLabel={pushErrorAction?.label ?? ""}
+      onErrorAction={pushErrorAction?.run}
       onOpen={openRepo}
       selected={changesOpen ? "wip" : selectedHash}
       onSelectWip={() => {
@@ -1448,6 +1595,7 @@
         onClose={() => (changesOpen = false)}
         activeKey={activeView}
         onOpenFile={(path, area) => openDiff({ kind: "wip", path, area: area as "staged" | "unstaged" | "untracked" })}
+        onOpenConflicts={openConflicts}
         onStatusChanged={refreshWork}
         onCommitted={afterCommit}
       />

@@ -827,7 +827,7 @@
           class="shrink-0 whitespace-nowrap rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
           title="New file — created on save"
         >
-          New<span class="hidden @[560px]:inline"> file — created on save</span>
+          New file<span class="hidden @3xl:inline">, created on save</span>
         </span>
       {/if}
       {#if dirty}
@@ -855,7 +855,7 @@
         {:else}
           <IconPanelOpen class="size-3.5 shrink-0" />
         {/if}
-        <span class="hidden @[460px]:inline">Suggestions</span>
+        <span class="hidden @3xl:inline">Suggestions</span>
         <kbd
           class="hidden rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px] text-app-muted @[560px]:inline"
         >{toggleShortcut}</kbd>
@@ -868,7 +868,7 @@
         onclick={refreshPaths}
       >
         <IconRefresh class="size-3.5 shrink-0" />
-        <span class="hidden @[500px]:inline">Refresh</span>
+        <span class="hidden @3xl:inline">Refresh</span>
       </button>
 
       {#if fileName === ".gitattributes" && onManageLfs}
@@ -1000,7 +1000,7 @@
       class="flex shrink-0 flex-col border-t bg-app-panel transition-colors {barFocused
         ? 'border-app-accent'
         : 'border-app-border'}"
-      style="height: {panelHeight}px"
+      style={displayedSuggestions.length > 0 || cycle ? `height: ${panelHeight}px` : ""}
     >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
@@ -1045,7 +1045,7 @@
             </span>
           {:else}
             <span class="min-w-0 truncate text-app-muted/80">
-              Place cursor on a path/glob line or start typing to browse matching files &amp; directories
+              Type a path or pattern to see matching files
             </span>
           {/if}
         </div>
@@ -1063,7 +1063,7 @@
         </div>
       </div>
 
-      <div bind:this={pillsEl} class="flex min-h-0 flex-1 flex-wrap content-start gap-1.5 overflow-y-auto p-2.5">
+      <div bind:this={pillsEl} class="{displayedSuggestions.length > 0 || tokenContext.query.trim() ? 'flex' : 'hidden'} min-h-0 flex-1 flex-wrap content-start gap-1.5 overflow-y-auto p-2.5">
         {#if displayedSuggestions.length > 0}
           {#each displayedSuggestions as item, idx (item.kind + ":" + item.insertText)}
             {@const active = idx === activeSuggestionIndex}

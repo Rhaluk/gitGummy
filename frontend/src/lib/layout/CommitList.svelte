@@ -38,6 +38,8 @@
     work,
     loading,
     error,
+    errorActionLabel = "",
+    onErrorAction,
     onOpen,
     selected,
     onSelectWip,
@@ -54,6 +56,9 @@
     work: WorkingStatus | null;
     loading: boolean;
     error: string;
+    /** Optional action shown inside the error band, e.g. "Pull & Resolve". */
+    errorActionLabel?: string;
+    onErrorAction?: () => void;
     onOpen: () => void;
     selected: string;
     onSelectWip: () => void;
@@ -528,7 +533,17 @@
   {/if}
 
   {#if error}
-    <div class="m-3 rounded-md border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>
+    <div class="m-3 flex items-center gap-3 rounded-md border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+      <span class="min-w-0 flex-1 break-words">{error}</span>
+      {#if errorActionLabel && onErrorAction}
+        <button
+          class="shrink-0 rounded-md border border-red-800 bg-red-900/50 px-2.5 py-1 text-xs font-medium text-red-200 hover:bg-red-900"
+          onclick={onErrorAction}
+        >
+          {errorActionLabel}
+        </button>
+      {/if}
+    </div>
   {/if}
 
   {#if rows.length === 0 && !loading && !error}
@@ -784,8 +799,12 @@
                   <span class="truncate text-app-muted italic">
                     {work?.total} uncommitted {work?.total === 1 ? "change" : "changes"}
                   </span>
-                  {#if workSummary}
-                    <span class="ml-2 truncate text-xs text-app-muted/80">— {workSummary}</span>
+                  {#if workSummary || work?.conflicted}
+                    <span class="ml-2 truncate text-xs text-app-muted/80">
+                      — {workSummary}{workSummary && work?.conflicted ? " · " : ""}{#if work?.conflicted}<span
+                          class="font-medium text-amber-400">{work.conflicted} conflicted</span
+                        >{/if}
+                    </span>
                   {/if}
                 {:else}
                   {@const hl = isMatch && !dimmed ? highlight(c.subject, activeQuery) : null}

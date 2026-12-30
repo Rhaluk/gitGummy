@@ -953,7 +953,7 @@
 
 <section
   bind:this={sectionEl}
-  class="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-app-bg text-app-text"
+  class="@container flex h-full min-h-0 min-w-0 flex-1 flex-col bg-app-bg text-app-text"
   aria-label="Git LFS manager"
   aria-busy={globallyBusy}
 >
@@ -1001,15 +1001,6 @@
           {/if}
         </div>
       </div>
-      <button
-        type="button"
-        class="shrink-0 rounded-md p-1.5 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text"
-        title="Close Git LFS manager (Esc)"
-        aria-label="Close Git LFS manager"
-        onclick={onClose}
-      >
-        <IconX class="size-4" />
-      </button>
     </div>
 
     <!-- Toolbar -->
@@ -1129,9 +1120,9 @@
   </header>
 
   <!-- Body -->
-  <div class="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+  <div class="min-h-0 flex-1 overflow-y-auto @4xl:overflow-hidden">
     <div
-      class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-col gap-3 p-3 sm:p-4 lg:h-full"
+      class="mx-auto flex min-h-0 w-full max-w-[1600px] flex-col gap-3 p-3 sm:p-4 @4xl:h-full"
     >
       {#if loading && !lfsState}
         <div class="flex shrink-0 flex-col gap-3" role="status" aria-live="polite">
@@ -1140,7 +1131,7 @@
             <span>Reading repository LFS state...</span>
           </div>
           <div
-            class="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(17rem,21rem)_minmax(0,1fr)]"
+            class="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(17rem,21rem)_minmax(0,1fr)]"
             aria-hidden="true"
           >
             <div class="flex flex-col gap-3">
@@ -1335,10 +1326,10 @@
         {/if}
 
         <div
-          class="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(17rem,21rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+          class="grid min-h-0 flex-1 grid-cols-1 gap-3 @4xl:grid-cols-[minmax(17rem,21rem)_minmax(0,1fr)] @4xl:grid-rows-[minmax(0,1fr)]"
         >
           <!-- Left column: patterns + storage -->
-          <div class="flex min-h-0 flex-col gap-3 lg:overflow-y-auto lg:pr-0.5">
+          <div class="flex min-h-0 flex-col gap-3 @4xl:overflow-y-auto @4xl:pr-0.5">
             <!-- Tracked Patterns -->
             <section class="shrink-0 rounded-lg border border-app-border bg-app-panel">
               <div class="flex items-center justify-between gap-2 border-b border-app-border px-3 py-2.5">
@@ -1947,7 +1938,7 @@
                 {/if}
               </div>
             {:else}
-              <div class="max-h-[60vh] min-h-0 overflow-auto lg:max-h-none lg:flex-1">
+              <div class="max-h-[60vh] min-h-0 overflow-auto @4xl:max-h-none @4xl:flex-1">
                 <div class="min-w-[36rem]">
                   <div
                     class="sticky top-0 z-10 grid grid-cols-[1.25rem_minmax(0,1fr)_4rem_7.25rem_8.75rem] items-center gap-2 border-b border-app-border bg-app-bar/95 px-3 py-1.5 text-[10px] font-semibold tracking-wider text-app-muted uppercase backdrop-blur-sm"

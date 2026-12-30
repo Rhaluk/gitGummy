@@ -3,6 +3,10 @@
 
 export type {
     CommitFile,
+    ConflictFile,
+    ConflictFileDetail,
+    ConflictSideMeta,
+    ConflictState,
     FileChange,
     LfsGlobalConfig,
     LfsLargeUntrackedFile,
