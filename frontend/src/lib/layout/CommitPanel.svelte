@@ -131,7 +131,7 @@
 <aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
     <span class="font-mono text-[11px] tracking-wide text-app-muted">COMMIT · {commit.hash.slice(0, 7)}</span>
-    <button class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
+    <button class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
       <IconX class="size-3.5" />
     </button>
   </div>
@@ -140,13 +140,13 @@
     {#if editing}
       <div class="space-y-2">
         <input
-          class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none focus:border-app-accent"
+          class="w-full rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none focus:border-app-accent"
           placeholder="Commit message"
           bind:value={subject}
           disabled={saving}
         />
         <textarea
-          class="h-20 w-full resize-y rounded border border-app-border bg-app-bg px-2 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+          class="h-20 w-full resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
           placeholder="Description"
           bind:value={body}
           disabled={saving}
@@ -156,7 +156,7 @@
         </label>
         <textarea
           id="trailers"
-          class="h-14 w-full resize-y rounded border border-app-border bg-app-bg px-2 py-1.5 font-mono text-[11px] text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+          class="h-14 w-full resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 font-mono text-[11px] text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
           placeholder="Co-Authored-By: Name <email>"
           bind:value={trailers}
           disabled={saving}
@@ -182,14 +182,14 @@
           <button
             class="flex-1 rounded px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100 {confirming
               ? 'bg-amber-600'
-              : 'bg-app-accent'}"
+              : 'bg-app-primary'}"
             disabled={!subject.trim() || !dirty || saving || (info !== null && !info.canReword)}
             onclick={save}
           >
             {saving ? "Saving..." : confirming ? "Click again to rewrite history" : "Save message"}
           </button>
           <button
-            class="rounded border border-app-border px-3 py-1.5 text-sm text-app-muted hover:bg-app-hover hover:text-app-text"
+            class="rounded-md border border-app-border px-3 py-1.5 text-sm text-app-muted hover:bg-app-hover hover:text-app-text"
             disabled={saving}
             onclick={() => (editing = false)}
           >
@@ -199,7 +199,7 @@
       </div>
     {:else}
       <div
-        class="group -mx-1.5 cursor-text rounded px-1.5 py-1 hover:bg-app-hover"
+        class="group -mx-1.5 cursor-text rounded-md px-1.5 py-1 hover:bg-app-hover"
         role="button"
         tabindex="0"
         title="Click to edit message"

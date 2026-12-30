@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { theme } from "../theme.svelte";
+  import IconSun from "~icons/lucide/sun";
+  import IconMoon from "~icons/lucide/moon";
   import { flip } from "svelte/animate";
   import { tick } from "svelte";
   import { folderName } from "../format";
@@ -47,6 +50,7 @@
     onSignOutAllGitHub = () => {},
     onOpenGitHubProfile,
     onOpenSettings = () => {},
+    onToggleTheme = () => {},
     settingsShortcut = "",
     onRefreshNotifications = () => {},
     onOpenGitHubNotification = () => {},
@@ -81,6 +85,7 @@
     onSignOutAllGitHub?: () => void;
     onOpenGitHubProfile: (login: string) => void;
     onOpenSettings?: () => void;
+    onToggleTheme?: () => void;
     settingsShortcut?: string;
     onRefreshNotifications?: () => void;
     onOpenGitHubNotification?: (item: GitHubNotification) => void;
@@ -225,7 +230,7 @@
   class="drag flex h-10 shrink-0 items-center border-b border-app-border bg-app-bg pr-3 text-sm {isMac ? 'pl-20' : 'pl-3'}"
 >
   <button
-    class="no-drag mr-1 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+    class="no-drag mr-1 rounded-md p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
     use:tooltip={{ label: "Open repository", shortcut: isMac ? "⌘O" : "Ctrl+O" }}
     onclick={onOpen}
   >
@@ -235,7 +240,7 @@
   {#if !isMac}
     <div class="no-drag relative mr-2" bind:this={menuContainer}>
       <button
-        class="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
         title="Open Recent"
         onclick={() => (menuOpen = !menuOpen)}
       >
@@ -246,7 +251,7 @@
 
       {#if menuOpen}
         <div
-          class="absolute top-full left-0 z-50 mt-1 w-72 rounded border border-app-border bg-app-panel py-1 shadow-xl"
+          class="absolute top-full left-0 z-50 mt-1 w-72 rounded-md border border-app-border bg-app-panel py-1 shadow-xl"
         >
           {#if recentRepos.length === 0}
             <div class="px-3 py-2 text-xs text-app-muted">No recent repositories</div>
@@ -313,7 +318,7 @@
         </button>
         <!-- Close shows on the active and hovered tab, so narrow tabs keep room for their title. -->
         <button
-          class="shrink-0 rounded p-0.5 hover:bg-app-border focus:opacity-100 {active ? '' : 'opacity-0 group-hover:opacity-100'}"
+          class="shrink-0 rounded-md p-0.5 hover:bg-app-border focus:opacity-100 {active ? '' : 'opacity-0 group-hover:opacity-100'}"
           title="Close tab"
           onpointerdown={(e) => e.stopPropagation()}
           onclick={() => onCloseTab(tab.id)}
@@ -327,14 +332,14 @@
   {#if canLeft || canRight}
     <div class="no-drag relative ml-1" bind:this={listContainer}>
       <button
-        class="rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="rounded-md p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
         title="All tabs ({tabs.length})"
         onclick={() => (listOpen = !listOpen)}
       >
         <IconChevronDown class="size-4" />
       </button>
       {#if listOpen}
-        <div class="absolute top-full right-0 z-50 mt-1 max-h-[60vh] w-72 overflow-y-auto rounded border border-app-border bg-app-panel py-1 shadow-xl">
+        <div class="absolute top-full right-0 z-50 mt-1 max-h-[60vh] w-72 overflow-y-auto rounded-md border border-app-border bg-app-panel py-1 shadow-xl">
           {#each tabs as tab (tab.id)}
             <button
               class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-app-hover {tab.id === activeId ? 'bg-app-accent/10' : ''}"
@@ -355,7 +360,7 @@
   {/if}
 
   <button
-    class="no-drag ml-1 shrink-0 rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+    class="no-drag ml-1 shrink-0 rounded-md p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text"
     use:tooltip={{ label: "New tab" }}
     onclick={onNewTab}
   >
@@ -386,7 +391,7 @@
           <span
             class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-sans text-[9px] leading-none font-bold text-white shadow {hasUnreadError
               ? 'bg-red-500'
-              : 'bg-app-accent'}"
+              : 'bg-app-primary'}"
           >
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
@@ -420,7 +425,16 @@
 
     <button
       type="button"
-      class="rounded p-1.5 hover:bg-app-hover hover:text-app-text"
+      class="rounded-md p-1.5 hover:bg-app-hover hover:text-app-text"
+      use:tooltip={{ label: theme.resolved === "dark" ? "Switch to light theme" : "Switch to dark theme" }}
+      onclick={onToggleTheme}
+    >
+      {#if theme.resolved === "dark"}<IconSun class="size-4" />{:else}<IconMoon class="size-4" />{/if}
+    </button>
+
+    <button
+      type="button"
+      class="rounded-md p-1.5 hover:bg-app-hover hover:text-app-text"
       use:tooltip={{ label: "Settings", shortcut: settingsShortcut }}
       onclick={onOpenSettings}
     >
@@ -452,7 +466,7 @@
           <span class="max-w-28 truncate font-medium">{githubStatus.login}</span>
           {#if savedAccounts.length > 1}
             <span
-              class="rounded bg-app-accent/15 px-1 py-px font-mono text-[10px] leading-tight font-semibold text-app-accent"
+              class="rounded-md bg-app-accent/15 px-1 py-px font-mono text-[10px] leading-tight font-semibold text-app-accent"
             >
               {savedAccounts.length}
             </span>
@@ -461,7 +475,7 @@
         </button>
 
         {#if accountOpen}
-          <div class="absolute top-full right-0 z-50 mt-1 w-64 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+          <div class="absolute top-full right-0 z-50 mt-1 w-64 rounded-md border border-app-border bg-app-panel py-1 shadow-xl">
             <div class="flex items-center justify-between gap-2 border-b border-app-border px-3 py-2">
               <div class="flex min-w-0 items-center gap-2">
                 {#if githubStatus.avatarUrl}
@@ -480,7 +494,7 @@
               </div>
               <button
                 type="button"
-                class="shrink-0 rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+                class="shrink-0 rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
                 title="View @{githubStatus.login} on GitHub"
                 onclick={() => {
                   accountOpen = false;
@@ -528,7 +542,7 @@
                     {#if !acc.active}
                       <button
                         type="button"
-                        class="shrink-0 rounded p-1 text-app-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-app-border hover:text-red-300 focus:opacity-100"
+                        class="shrink-0 rounded-md p-1 text-app-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-app-border hover:text-red-300 focus:opacity-100"
                         title="Remove @{acc.login}"
                         onclick={(e) => {
                           e.stopPropagation();
@@ -602,7 +616,7 @@
     {:else}
       <button
         type="button"
-        class="ml-1 flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:bg-app-hover"
+        class="ml-1 flex items-center gap-1.5 rounded-md border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:bg-app-hover"
         title="Sign in to GitHub"
         onclick={onOpenGitHubAuth}
       >

@@ -157,7 +157,7 @@
       </div>
       <button
         type="button"
-        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
         title="Close"
         onclick={onClose}
       >
@@ -198,7 +198,7 @@
 
     <div class="space-y-3 p-4">
       {#if savedAccounts.length > 0}
-        <div class="flex flex-wrap items-center gap-1.5 rounded border border-app-border bg-app-bg/60 px-2.5 py-2 text-[11px]">
+        <div class="flex flex-wrap items-center gap-1.5 rounded-md border border-app-border bg-app-bg/60 px-2.5 py-2 text-[11px]">
           <span class="text-app-muted">Connected:</span>
           {#each savedAccounts as acc (acc.login)}
             <button
@@ -227,16 +227,16 @@
       {/if}
 
       {#if error}
-        <div class="rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs break-words text-red-300">
+        <div class="rounded-md border border-red-900 bg-red-950/40 px-3 py-2 text-xs break-words text-red-300">
           {error}
         </div>
       {/if}
 
       {#if tab === "browser"}
         {#if webAuthUrl}
-          <div class="space-y-3 rounded border border-app-border bg-app-bg p-4 text-center">
+          <div class="space-y-3 rounded-md border border-app-border bg-app-bg p-4 text-center">
             <div class="flex items-center justify-center gap-2 text-xs font-medium text-app-text">
-              <span class="size-2 animate-pulse rounded-full bg-app-accent"></span>
+              <span class="size-2 animate-pulse rounded-full bg-app-primary"></span>
               <span>Waiting for confirmation in your browser...</span>
             </div>
             <p class="text-[11px] leading-relaxed text-app-muted">
@@ -244,7 +244,7 @@
             </p>
             <button
               type="button"
-              class="inline-flex w-full items-center justify-center gap-1.5 rounded bg-app-accent px-4 py-2 text-xs font-medium text-white hover:brightness-110"
+              class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-white hover:brightness-110"
               onclick={() => void GitHubService.OpenGitHubURL(webAuthUrl)}
             >
               <span>Re-open GitHub Authorization Page</span>
@@ -254,21 +254,21 @@
 
           <button
             type="button"
-            class="w-full rounded border border-app-border py-1.5 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+            class="w-full rounded-md border border-app-border py-1.5 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
             onclick={cancelPending}
           >
             Cancel
           </button>
         {:else if challenge}
-          <div class="space-y-3 rounded border border-app-border bg-app-bg p-4 text-center">
+          <div class="space-y-3 rounded-md border border-app-border bg-app-bg p-4 text-center">
             <div class="text-xs text-app-muted">Enter this one-time code on GitHub to authorize GitGummy:</div>
             <div class="flex items-center justify-center gap-2">
-              <code class="rounded border border-app-border bg-app-panel px-4 py-2 font-mono text-xl font-bold tracking-widest text-app-text select-text">
+              <code class="rounded-md border border-app-border bg-app-panel px-4 py-2 font-mono text-xl font-bold tracking-widest text-app-text select-text">
                 {challenge.userCode}
               </code>
               <button
                 type="button"
-                class="inline-flex items-center gap-1 rounded border border-app-border bg-app-panel px-2.5 py-2 text-xs text-app-text hover:bg-app-hover"
+                class="inline-flex items-center gap-1 rounded-md border border-app-border bg-app-panel px-2.5 py-2 text-xs text-app-text hover:bg-app-hover"
                 title="Copy one-time code"
                 onclick={copyUserCode}
               >
@@ -284,7 +284,7 @@
 
             <button
               type="button"
-              class="inline-flex w-full items-center justify-center gap-1.5 rounded bg-app-accent px-4 py-2 text-xs font-medium text-white hover:brightness-110"
+              class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-white hover:brightness-110"
               onclick={() => void GitHubService.OpenGitHubURL(challenge!.verificationUri)}
             >
               <span>Open {challenge.verificationUri.replace("https://", "")}</span>
@@ -292,14 +292,14 @@
             </button>
 
             <div class="flex items-center justify-center gap-2 pt-1 text-[11px] text-app-muted">
-              <span class="size-2 animate-pulse rounded-full bg-app-accent"></span>
+              <span class="size-2 animate-pulse rounded-full bg-app-primary"></span>
               <span>Waiting for authorization in your browser...</span>
             </div>
           </div>
 
           <button
             type="button"
-            class="w-full rounded border border-app-border py-1.5 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+            class="w-full rounded-md border border-app-border py-1.5 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
             onclick={cancelPending}
           >
             Cancel
@@ -322,14 +322,14 @@
                 <input
                   id="gh-client-id"
                   bind:value={clientId}
-                  class="w-full rounded border border-app-border bg-app-bg px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                  class="w-full rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
                   placeholder="Ov23li..."
                   spellcheck="false"
                   autocomplete="off"
                 />
               </div>
             {:else}
-              <div class="space-y-1 rounded border border-app-border bg-app-bg px-3 py-2.5 text-xs text-app-muted">
+              <div class="space-y-1 rounded-md border border-app-border bg-app-bg px-3 py-2.5 text-xs text-app-muted">
                 {#if isAddingAccount}
                   <p>
                     Opens GitHub's account chooser in your browser so you can select or sign in to another GitHub account.
@@ -345,7 +345,7 @@
             <button
               type="submit"
               disabled={busy || !clientId.trim()}
-              class="inline-flex w-full items-center justify-center gap-2 rounded bg-app-accent px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
             >
               <IconGitHub class="size-4" />
               <span>
@@ -379,7 +379,7 @@
               id="gh-pat"
               type="password"
               bind:value={token}
-              class="w-full rounded border border-app-border bg-app-bg px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+              class="w-full rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
               placeholder="ghp_... or github_pat_..."
               spellcheck="false"
               autocomplete="off"
@@ -392,7 +392,7 @@
           <button
             type="submit"
             disabled={busy || !token.trim()}
-            class="inline-flex w-full items-center justify-center gap-2 rounded bg-app-accent px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+            class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
           >
             <IconKey class="size-4" />
             <span>{busy ? "Verifying..." : "Sign in with Token"}</span>
@@ -409,7 +409,7 @@
       </span>
       <button
         type="button"
-        class="rounded px-2.5 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="rounded-md px-2.5 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
         onclick={onClose}
       >
         {isAddingAccount ? "Cancel" : "Skip for now"}

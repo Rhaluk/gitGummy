@@ -1,4 +1,5 @@
 import { normalizeCustomPresets, type LfsPreset } from "./lfsPresets";
+import type { ThemeChoice } from "./theme.svelte";
 
 export type ShortcutId =
   | "search"
@@ -73,6 +74,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutId, ShortcutBinding> = {
 };
 
 export type AppSettings = {
+  theme: ThemeChoice;
   showGraphAvatars: boolean;
   terminalFontSize: number;
   editorShowInlineGhost: boolean;
@@ -85,6 +87,7 @@ export type AppSettings = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  theme: "system",
   showGraphAvatars: true,
   terminalFontSize: 12,
   editorShowInlineGhost: true,
@@ -134,6 +137,7 @@ export function loadSettings(): AppSettings {
     }
 
     return {
+      theme: parsed.theme === "light" || parsed.theme === "dark" ? parsed.theme : DEFAULT_SETTINGS.theme,
       showGraphAvatars:
         typeof parsed.showGraphAvatars === "boolean" ? parsed.showGraphAvatars : DEFAULT_SETTINGS.showGraphAvatars,
       terminalFontSize: fontSize,

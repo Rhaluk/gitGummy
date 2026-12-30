@@ -6,12 +6,10 @@
   import IconChevronRight from "~icons/lucide/chevron-right";
   import IconLaptop from "~icons/lucide/laptop";
   import IconCloud from "~icons/lucide/cloud";
-  import IconPR from "~icons/lucide/git-pull-request";
   import IconStash from "~icons/lucide/archive";
   import IconTag from "~icons/lucide/tag";
   import IconPackage from "~icons/lucide/package";
   import IconHardDrive from "~icons/lucide/hard-drive";
-  import IconSubmodule from "~icons/codicon/repo";
   import IconSearch from "~icons/lucide/search";
   import IconBranch from "~icons/lucide/git-branch";
   import IconCheck from "~icons/lucide/check";
@@ -162,20 +160,20 @@
   onAdd: (() => void) | null,
   body: Snippet | null,
 )}
-  <div class="group/section flex items-center border-b border-app-border hover:bg-app-hover">
+  <div class="group/section flex items-center hover:bg-app-hover">
     <button
-      class="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-sm font-semibold text-app-text"
+      class="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-xs font-medium text-app-text"
       onclick={() => (open[id] = !open[id])}
       disabled={!body}
     >
       <IconChevronRight class="size-3.5 shrink-0 text-app-muted transition-transform {open[id] && body ? 'rotate-90' : ''}" />
       <Icon class="size-4 shrink-0 text-app-muted" />
       <span class="flex-1 truncate text-left">{label}</span>
-      <span class="text-app-accent">{count}</span>
+      <span class="rounded-full bg-app-hover px-1.5 font-mono text-[10px] text-app-muted">{count}</span>
     </button>
     {#if onAdd}
       <button
-        class="mr-1.5 rounded p-1 text-app-muted hover:bg-app-border hover:text-app-text disabled:opacity-40"
+        class="mr-1.5 rounded-md p-1 text-app-muted hover:bg-app-border hover:text-app-text disabled:opacity-40"
         title={addTitle}
         disabled={!repoPath || busy}
         onclick={() => {
@@ -188,7 +186,7 @@
     {/if}
   </div>
   {#if body && open[id]}
-    <div class="border-b border-app-border py-1">{@render body()}</div>
+    <div class="pb-1">{@render body()}</div>
   {/if}
 {/snippet}
 
@@ -234,7 +232,7 @@
     <input
       autofocus
       bind:value={formName}
-      class="w-full rounded border border-app-border bg-app-bg px-2 py-1 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+      class="w-full rounded-md border border-app-border bg-app-bg px-2 py-1 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
       {placeholder}
       spellcheck="false"
       autocomplete="off"
@@ -243,7 +241,7 @@
     {#if valuePlaceholder}
       <input
         bind:value={formValue}
-        class="w-full rounded border border-app-border bg-app-bg px-2 py-1 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+        class="w-full rounded-md border border-app-border bg-app-bg px-2 py-1 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
         placeholder={valuePlaceholder}
         spellcheck="false"
         autocomplete="off"
@@ -254,12 +252,12 @@
     <div class="flex gap-1.5">
       <button
         type="submit"
-        class="flex-1 rounded bg-app-accent px-2 py-1 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
+        class="flex-1 rounded-md bg-app-primary px-2 py-1 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
         disabled={busy || !formName.trim() || (form === "remote" && !formValue.trim())}
       >
         {submitLabel}
       </button>
-      <button type="button" class="rounded border border-app-border px-2 py-1 text-xs text-app-muted hover:bg-app-hover" onclick={() => (form = "")}>
+      <button type="button" class="rounded-md border border-app-border px-2 py-1 text-xs text-app-muted hover:bg-app-hover" onclick={() => (form = "")}>
         Cancel
       </button>
     </div>
@@ -386,7 +384,7 @@
         {cfg.name}
       </span>
       {#if !cfg.exists}
-        <span class="shrink-0 rounded bg-app-border/70 px-1 py-0.2 text-[10px] text-app-muted">new</span>
+        <span class="shrink-0 rounded-md bg-app-border/70 px-1 py-0.2 text-[10px] text-app-muted">new</span>
       {/if}
     </button>
   {:else}
@@ -396,11 +394,11 @@
 
 <aside class="flex w-64 shrink-0 flex-col border-r border-app-border bg-app-panel">
   <div class="p-2">
-    <label class="flex items-center gap-2 rounded border border-app-border bg-app-bg px-2 py-1 text-sm text-app-muted focus-within:border-app-accent">
+    <label class="flex items-center gap-2 rounded-md border border-app-border bg-app-bg px-2 py-1 text-sm text-app-muted focus-within:border-app-accent">
       <input
         bind:value={filter}
         class="w-full bg-transparent text-app-text outline-none placeholder:text-app-muted"
-        placeholder="Filter"
+        placeholder="Filter branches, tags, files"
         spellcheck="false"
         autocomplete="off"
         onkeydown={(e) => e.key === "Escape" && (filter = "")}
@@ -410,36 +408,37 @@
   </div>
 
   <nav class="flex-1 overflow-y-auto">
-    {@render section("local", "LOCAL", IconLaptop, refs.filter((r) => r.kind === "branch").length, "New branch", () => toggleForm("branch"), localBody)}
-    {@render section("remote", "REMOTE", IconCloud, totalRemote, "Add remote", () => toggleForm("remote"), remoteBody)}
-    {@render section("pr", "PULL REQUESTS", IconPR, 0, null, null, null)}
-    {@render section("stashes", "STASHES", IconStash, stashes.length, null, null, stashBody)}
-    {@render section("tags", "TAGS", IconTag, refs.filter((r) => r.kind === "tag").length, "New tag", () => toggleForm("tag"), tagBody)}
-    <div class="flex items-center border-b border-app-border hover:bg-app-hover {activeView === 'releases' ? 'bg-app-accent/15' : ''}">
-      <button
-        type="button"
-        class="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-sm font-semibold text-app-text disabled:opacity-45"
-        disabled={!repoPath}
-        onclick={onOpenReleases}
-      >
-        <span class="size-3.5 shrink-0"></span>
-        <IconPackage class="size-4 shrink-0 {activeView === 'releases' ? 'text-app-accent' : 'text-app-muted'}" />
-        <span class="flex-1 truncate text-left">RELEASES</span>
-      </button>
-    </div>
-    {@render section("gitfiles", "GIT FILES", IconFileCog, configFiles.length, null, null, configFilesBody)}
-    <div class="flex items-center border-b border-app-border hover:bg-app-hover {activeView === 'lfs' ? 'bg-app-accent/15' : ''}">
-      <button
-        type="button"
-        class="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-sm font-semibold text-app-text disabled:opacity-45"
-        disabled={!repoPath}
-        onclick={onOpenLfs}
-      >
-        <span class="size-3.5 shrink-0"></span>
-        <IconHardDrive class="size-4 shrink-0 {activeView === 'lfs' ? 'text-app-accent' : 'text-app-muted'}" />
-        <span class="flex-1 truncate text-left">GIT LFS</span>
-      </button>
-    </div>
-    {@render section("submodules", "SUBMODULES", IconSubmodule, 0, null, null, null)}
+    <div class="eyebrow px-3 pt-2 pb-1">History</div>
+    {@render section("local", "Local branches", IconLaptop, refs.filter((r) => r.kind === "branch").length, "New branch", () => toggleForm("branch"), localBody)}
+    {@render section("remote", "Remotes", IconCloud, totalRemote, "Add remote", () => toggleForm("remote"), remoteBody)}
+    {@render section("stashes", "Stashes", IconStash, stashes.length, null, null, stashBody)}
+    {@render section("tags", "Tags", IconTag, refs.filter((r) => r.kind === "tag").length, "New tag", () => toggleForm("tag"), tagBody)}
+
+    <div class="eyebrow mt-2 border-t border-app-border px-3 pt-3 pb-1">Repository</div>
+    <button
+      type="button"
+      class="flex w-full items-center gap-2 px-2 py-2 text-xs font-medium disabled:opacity-45 {activeView === 'releases'
+        ? 'bg-app-accent-wash text-app-accent'
+        : 'text-app-text hover:bg-app-hover'}"
+      disabled={!repoPath}
+      onclick={onOpenReleases}
+    >
+      <span class="size-3.5 shrink-0"></span>
+      <IconPackage class="size-4 shrink-0 {activeView === 'releases' ? 'text-app-accent' : 'text-app-muted'}" />
+      <span class="flex-1 truncate text-left">Releases</span>
+    </button>
+    <button
+      type="button"
+      class="flex w-full items-center gap-2 px-2 py-2 text-xs font-medium disabled:opacity-45 {activeView === 'lfs'
+        ? 'bg-app-accent-wash text-app-accent'
+        : 'text-app-text hover:bg-app-hover'}"
+      disabled={!repoPath}
+      onclick={onOpenLfs}
+    >
+      <span class="size-3.5 shrink-0"></span>
+      <IconHardDrive class="size-4 shrink-0 {activeView === 'lfs' ? 'text-app-accent' : 'text-app-muted'}" />
+      <span class="flex-1 truncate text-left">Git LFS</span>
+    </button>
+    {@render section("gitfiles", "Git files", IconFileCog, configFiles.length, null, null, configFilesBody)}
   </nav>
 </aside>

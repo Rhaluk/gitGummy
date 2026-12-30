@@ -6,10 +6,8 @@
   import IconFileCog from "~icons/lucide/file-cog";
   import IconCheck from "~icons/lucide/check";
   import IconChevronDown from "~icons/lucide/chevron-down";
-  import IconChevronRight from "~icons/lucide/chevron-right";
+  import IconCurrentBranch from "~icons/lucide/git-branch";
   import IconCloud from "~icons/lucide/cloud";
-  import IconUndo from "~icons/lucide/undo-2";
-  import IconRedo from "~icons/lucide/redo-2";
   import IconPull from "~icons/lucide/arrow-down-to-line";
   import IconPush from "~icons/lucide/arrow-up-from-line";
   import IconBranch from "~icons/lucide/git-branch-plus";
@@ -139,12 +137,13 @@
 {#snippet actionButton(a: Action)}
   <button
     disabled={a.disabled}
-    use:tooltip={a.title || a.shortcut ? { label: a.title || a.label, shortcut: a.shortcut } : null}
+    aria-label={a.label}
+    use:tooltip={{ label: a.title || a.label, shortcut: a.shortcut }}
     onclick={a.onclick}
-    class="flex w-14 flex-col items-center gap-1 rounded py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
+    class="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-app-text hover:bg-app-hover disabled:opacity-40 disabled:hover:bg-transparent"
   >
-    <span class="text-[11px] text-current opacity-80">{a.label}</span>
-    <a.icon class="size-5" />
+    <a.icon class="size-4 shrink-0" />
+    <span class="hidden @min-[64rem]:inline">{a.label}</span>
   </button>
 {/snippet}
 
@@ -156,27 +155,27 @@
   onRun: () => void,
   onSelect: (remote: string) => void,
 )}
-  <div class="relative flex items-stretch">
+  <div class="relative flex h-8 items-stretch rounded-md border border-app-border bg-app-control">
     <button
       disabled={!repoName || syncing}
       onclick={onRun}
       use:tooltip={{ label: selectedRemote ? `${label} (${selectedRemote})` : label }}
-      class="flex w-12 flex-col items-center gap-1 rounded-l py-1 text-app-text hover:bg-app-hover disabled:text-app-muted/50 disabled:hover:bg-transparent"
+      class="flex items-center gap-1.5 rounded-l-md px-2.5 text-xs font-medium text-app-text hover:bg-app-hover disabled:opacity-40 disabled:hover:bg-transparent"
     >
-      <span class="text-[11px] text-current opacity-80">{label}</span>
-      <Icon class="size-5" />
+      <Icon class="size-4" />
+      <span>{label}</span>
     </button>
     <button
       disabled={!repoName || syncing || remotes.length === 0}
       onclick={() => (openMenu = openMenu === kind ? null : kind)}
       use:tooltip={{ label: selectedRemote ? `Select ${label.toLowerCase()} remote (${selectedRemote})` : "Select remote" }}
-      class="flex items-center rounded-r px-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:text-app-muted/40 disabled:hover:bg-transparent"
+      class="flex items-center rounded-r-md border-l border-app-border px-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:text-app-muted/40 disabled:hover:bg-transparent"
     >
       <IconChevronDown class="size-3.5" />
     </button>
 
     {#if openMenu === kind}
-      <div class="absolute top-full left-0 z-50 mt-1 w-48 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+      <div class="absolute top-full left-0 z-50 mt-1 w-48 rounded-md border border-app-border bg-app-panel py-1 shadow-xl">
         <div class="border-b border-app-border px-3 py-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">
           {label} Remote
         </div>
@@ -202,25 +201,20 @@
   </div>
 {/snippet}
 
-<div class="flex h-16 shrink-0 items-center border-b border-app-border bg-app-bar px-4">
-  <div class="flex items-center gap-3">
-    <div class="flex flex-col">
-      <span class="text-[11px] text-app-muted">repository</span>
-      <button class="flex items-center gap-1 text-base font-semibold text-app-text">
-        {repoName || "No repository"}
-        <IconChevronDown class="size-3.5 text-app-muted" />
-      </button>
-    </div>
-    <IconChevronRight class="mt-3 size-4 text-app-muted" />
-    <div class="relative flex min-w-28 flex-col" bind:this={switchGroupEl}>
-      <span class="text-[11px] text-app-muted">branch</span>
+<!-- Left to right: where you are, sync with the remote, local work, repository tools. -->
+<div class="@container relative z-30 shrink-0 border-b border-app-border bg-app-bar">
+  <div class="flex h-12 items-center gap-2 px-3">
+    <div class="relative shrink-0" bind:this={switchGroupEl}>
       <button
-        class="flex items-center justify-between gap-6 rounded text-base text-app-text hover:text-white disabled:text-app-muted"
+        class="flex h-8 items-center gap-2 rounded-md border border-app-border bg-app-bg px-2.5 text-xs hover:border-app-accent disabled:opacity-60 disabled:hover:border-app-border"
         disabled={!repoName || syncing}
         title="Switch branch or open one in a new tab"
         onclick={() => (openMenu = openMenu === "switch" ? null : "switch")}
       >
-        <span class="max-w-56 truncate">{branch || "-"}</span>
+        <span class="hidden max-w-40 truncate text-app-muted @min-[52rem]:inline">{repoName || "No repository"}</span>
+        <span class="hidden text-app-border @min-[52rem]:inline">/</span>
+        <IconCurrentBranch class="size-3.5 shrink-0 text-app-accent" />
+        <span class="max-w-48 truncate font-mono font-medium text-app-text">{branch || "-"}</span>
         <IconChevronDown class="size-3.5 shrink-0 text-app-muted" />
       </button>
       {#if openMenu === "switch"}
@@ -241,11 +235,8 @@
         />
       {/if}
     </div>
-  </div>
 
-  <div class="mx-auto flex items-center gap-1">
-    {@render actionButton({ label: "Undo", icon: IconUndo, disabled: true })}
-    {@render actionButton({ label: "Redo", icon: IconRedo, disabled: true })}
+    <div class="h-6 w-px bg-app-border"></div>
 
     <div bind:this={pullGroupEl}>
       {@render remoteAction("pull", "Pull", IconPull, pullRemote, onPull, onSelectPullRemote)}
@@ -253,6 +244,9 @@
     <div bind:this={pushGroupEl}>
       {@render remoteAction("push", "Push", IconPush, pushRemote, onPush, onSelectPushRemote)}
     </div>
+
+
+    <div class="h-6 w-px bg-app-border"></div>
 
     <div class="relative" bind:this={branchGroupEl}>
       {@render actionButton({
@@ -264,7 +258,7 @@
       })}
       {#if openMenu === "branch"}
         <form
-          class="absolute top-full left-1/2 z-50 mt-1 w-64 -translate-x-1/2 space-y-2 rounded border border-app-border bg-app-panel p-3 shadow-xl"
+          class="absolute top-full left-1/2 z-50 mt-1 w-64 -translate-x-1/2 space-y-2 rounded-md border border-app-border bg-app-panel p-3 shadow-xl"
           onsubmit={submitBranch}
         >
           <div class="text-[11px] text-app-muted">
@@ -273,7 +267,7 @@
           <input
             bind:this={branchInput}
             bind:value={branchName}
-            class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+            class="w-full rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
             placeholder="feature/my-branch"
             spellcheck="false"
             autocomplete="off"
@@ -285,7 +279,7 @@
           </label>
           <button
             type="submit"
-            class="w-full rounded bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+            class="w-full rounded-md bg-app-primary px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
             disabled={!branchName.trim() || syncing}
           >
             Create branch
@@ -307,7 +301,9 @@
       title: "Apply and drop the latest stash",
       onclick: onPop,
     })}
-    <div class="mx-2 h-10 w-px bg-app-border"></div>
+
+    <div class="h-6 w-px bg-app-border"></div>
+
     <div class="relative" bind:this={filesGroupEl}>
       {@render actionButton({
         label: "Git Files",
@@ -317,7 +313,7 @@
         onclick: () => (openMenu = openMenu === "files" ? null : "files"),
       })}
       {#if openMenu === "files"}
-        <div class="absolute top-full left-1/2 z-50 mt-1 w-64 -translate-x-1/2 rounded border border-app-border bg-app-panel py-1 shadow-xl">
+        <div class="absolute top-full left-1/2 z-50 mt-1 w-64 -translate-x-1/2 rounded-md border border-app-border bg-app-panel py-1 shadow-xl">
           <div class="border-b border-app-border px-3 py-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">
             Repository Config Files
           </div>
@@ -332,7 +328,7 @@
               <div class="flex items-center justify-between gap-2">
                 <span class="font-mono text-xs font-medium text-app-text">{cfg.name}</span>
                 {#if !cfg.exists}
-                  <span class="rounded bg-app-border/70 px-1 py-0.2 text-[10px] text-app-muted">create</span>
+                  <span class="rounded-md bg-app-border/70 px-1 py-0.2 text-[10px] text-app-muted">create</span>
                 {/if}
               </div>
               <span class="text-[11px] text-app-muted">{cfg.description}</span>
@@ -369,14 +365,21 @@
       shortcut: terminalShortcut,
       onclick: onTerminal,
     })}
-  </div>
 
-  {@render actionButton({
-    label: "Search",
-    icon: IconSearch,
-    disabled: !repoName,
-    title: "Search commits",
-    shortcut: searchShortcut,
-    onclick: onSearch,
-  })}
+    <div class="flex-1"></div>
+
+    <button
+      class="flex h-8 min-w-8 items-center gap-2 rounded-md border border-app-border bg-app-bg px-2 text-xs text-app-muted hover:border-app-accent hover:text-app-text disabled:opacity-40 @min-[72rem]:w-56"
+      disabled={!repoName}
+      aria-label="Search commits"
+      use:tooltip={{ label: "Search commits", shortcut: searchShortcut }}
+      onclick={onSearch}
+    >
+      <IconSearch class="size-4 shrink-0" />
+      <span class="hidden flex-1 text-left @min-[72rem]:inline">Search commits</span>
+      {#if searchShortcut}
+        <kbd class="hidden rounded-sm border border-app-border px-1 font-mono text-[10px] @min-[72rem]:inline">{searchShortcut}</kbd>
+      {/if}
+    </button>
+  </div>
 </div>

@@ -243,7 +243,7 @@
     <span class="font-mono text-[11px] tracking-wide text-app-muted">
       CHANGES{work?.total ? ` · ${work.total}` : ""}
     </span>
-    <button class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
+    <button class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
       <IconX class="size-3.5" />
     </button>
   </div>
@@ -267,7 +267,7 @@
         <span class="min-w-0 truncate text-app-muted">{dirName(e.path)}</span>
       </button>
       <button
-        class="shrink-0 rounded p-0.5 text-app-muted opacity-0 group-hover:opacity-100 hover:bg-app-border hover:text-app-text focus:opacity-100 disabled:opacity-30"
+        class="shrink-0 rounded-md p-0.5 text-app-muted opacity-0 group-hover:opacity-100 hover:bg-app-border hover:text-app-text focus:opacity-100 disabled:opacity-30"
         title={e.area === "staged" ? "Unstage" : "Stage"}
         disabled={staging || committing}
         onclick={() => (e.area === "staged" ? unstage(e) : stage(e))}
@@ -295,7 +295,7 @@
                 </span>
                 {#if row.count > 0}
                   <button
-                    class="rounded px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                    class="rounded-md px-1.5 py-0.5 text-[11px] text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
                     disabled={staging || committing}
                     onclick={row.action}
                   >
@@ -328,14 +328,14 @@
       }}
     >
       <input
-        class="w-full rounded border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+        class="w-full rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
         placeholder="Commit message"
         bind:value={summary}
         onkeydown={onSummaryKey}
         disabled={committing}
       />
       <textarea
-        class="h-16 w-full resize-none rounded border border-app-border bg-app-bg px-2 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+        class="h-16 w-full resize-none rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
         placeholder="Description (optional)"
         bind:value={description}
         onkeydown={onSummaryKey}
@@ -352,7 +352,7 @@
       <div class="relative flex" bind:this={modeGroupEl}>
         <button
           type="submit"
-          class="flex-1 rounded-l bg-app-accent px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
+          class="flex-1 rounded-l bg-app-primary px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
           disabled={!summary.trim() || committing}
           title={modes.find((m) => m.id === mode)?.hint}
         >
@@ -360,7 +360,7 @@
         </button>
         <button
           type="button"
-          class="rounded-r border-l border-white/25 bg-app-accent px-2 text-white hover:brightness-110 disabled:opacity-50"
+          class="rounded-r border-l border-white/25 bg-app-primary px-2 text-white hover:brightness-110 disabled:opacity-50"
           disabled={committing}
           title="Choose commit action"
           aria-haspopup="menu"
@@ -371,7 +371,7 @@
         </button>
         {#if modeMenuOpen}
           <div
-            class="absolute right-0 bottom-full z-50 mb-1 w-64 rounded border border-app-border bg-app-panel py-1 shadow-xl"
+            class="absolute right-0 bottom-full z-50 mb-1 w-64 rounded-md border border-app-border bg-app-panel py-1 shadow-xl"
             role="menu"
           >
             {#each modes as m (m.id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theme } from "../theme.svelte";
   import type { Ref, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
   import { authorAvatarKey, layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
   import { relativeTime } from "../format";
@@ -56,7 +57,11 @@
   const laneW = $derived(showAvatars ? 22 : 16);
   const padX = 10;
   let brokenAvatars = $state<Record<string, boolean>>({});
-  const PALETTE = ["#3aa0d8", "#e5534b", "#57ab5a", "#d29922", "#b083f0", "#39c5cf", "#f47067", "#e275ad", "#3aa0d8"];
+  const PALETTES = {
+    dark: ["#58a6ff", "#f47067", "#57d364", "#e3b341", "#bc8cff", "#39c5cf", "#ff9e64", "#f778ba", "#8b949e"],
+    light: ["#0969da", "#cf222e", "#1a7f37", "#9a6700", "#8250df", "#1b7c83", "#bc4c00", "#bf3989", "#6e7781"],
+  };
+  const PALETTE = $derived(PALETTES[theme.resolved]);
 
   const WIP = "wip";
   const hasWork = $derived((work?.total ?? 0) > 0);
@@ -348,7 +353,7 @@
         {/if}
       </span>
       <button
-        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+        class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
         title="Previous (Shift+Enter or Shift+Tab)"
         disabled={!matches?.length}
         onclick={() => step(-1)}
@@ -356,28 +361,28 @@
         <IconUp class="size-3.5" />
       </button>
       <button
-        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+        class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
         title="Next (Enter or Tab)"
         disabled={!matches?.length}
         onclick={() => step(1)}
       >
         <IconDown class="size-3.5" />
       </button>
-      <button class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close (Esc)" onclick={closeSearch}>
+      <button class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close (Esc)" onclick={closeSearch}>
         <IconX class="size-3.5" />
       </button>
     </div>
   {/if}
 
   {#if error}
-    <div class="m-3 rounded border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>
+    <div class="m-3 rounded-md border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>
   {/if}
 
   {#if rows.length === 0 && !loading && !error}
     <div class="flex flex-1 flex-col items-center justify-center gap-3 text-app-muted">
       <IconFolderOpen class="size-10" />
       <p class="text-sm">Open a Git repository to get started</p>
-      <button class="rounded bg-app-accent px-4 py-1.5 text-sm font-medium text-white hover:brightness-110" onclick={onOpen}>
+      <button class="rounded-md bg-app-primary px-4 py-1.5 text-sm font-medium text-white hover:brightness-110" onclick={onOpen}>
         Open Repository
       </button>
     </div>
@@ -484,7 +489,7 @@
               <!-- Inline Ref Badges + Commit Subject -->
               <div class="flex min-w-0 flex-1 items-center gap-2 px-3 {dimmed ? 'opacity-35' : ''}">
                 {#if isWip}
-                  <span class="inline-flex shrink-0 items-center gap-1 rounded border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
+                  <span class="inline-flex shrink-0 items-center gap-1 rounded-md border border-dashed border-app-accent px-2 py-0.5 text-xs font-medium text-app-accent">
                     <IconPencil class="size-3" />WIP
                   </span>
                   <span class="truncate text-app-muted italic">
@@ -499,7 +504,7 @@
                       {#each badgeInfo.shown as b (b.key)}
                         {#if b.kind === "head-branch"}
                           <span
-                            class="inline-flex max-w-44 items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-white"
+                            class="inline-flex max-w-44 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-white"
                             style="background: {color}dd"
                             title={b.tooltip}
                           >
@@ -511,7 +516,7 @@
                           </span>
                         {:else if b.kind === "branch"}
                           <span
-                            class="inline-flex max-w-40 items-center gap-1 rounded border bg-app-panel px-2 py-0.5 text-xs font-medium text-app-text"
+                            class="inline-flex max-w-40 items-center gap-1 rounded-md border bg-app-panel px-2 py-0.5 text-xs font-medium text-app-text"
                             style="border-color: {color}99"
                             title={b.tooltip}
                           >
@@ -523,8 +528,8 @@
                           </span>
                         {:else if b.kind === "tag"}
                           <span
-                            class="inline-flex max-w-36 items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium"
-                            style="border-color: #d2992288; color: #d29922"
+                            class="inline-flex max-w-36 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium"
+                            style="border-color: {PALETTE[3]}88; color: {PALETTE[3]}"
                             title={b.tooltip}
                           >
                             <IconTag class="size-3 shrink-0" />
@@ -532,7 +537,7 @@
                           </span>
                         {:else}
                           <span
-                            class="inline-flex max-w-36 items-center gap-1 rounded border bg-app-panel/60 px-2 py-0.5 text-xs text-app-muted"
+                            class="inline-flex max-w-36 items-center gap-1 rounded-md border bg-app-panel/60 px-2 py-0.5 text-xs text-app-muted"
                             style="border-color: {color}66"
                             title={b.tooltip}
                           >
@@ -542,7 +547,7 @@
                         {/if}
                       {/each}
                       {#if badgeInfo.extraCount > 0}
-                        <span class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 text-[11px] text-app-muted">
+                        <span class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 text-[11px] text-app-muted">
                           +{badgeInfo.extraCount}
                         </span>
                       {/if}

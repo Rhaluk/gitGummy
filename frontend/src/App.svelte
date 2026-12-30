@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setTheme, theme } from "./lib/theme.svelte";
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitHubService, GitService } from "../bindings/gitgummy";
@@ -242,6 +243,7 @@
 
   $effect(() => {
     saveSettings(settings);
+    setTheme(settings.theme);
   });
 
   function openSettings(tab: SettingsTab = "appearance") {
@@ -1187,6 +1189,7 @@
     onSignOutAllGitHub={() => void signOutAllGitHub()}
     onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
     onOpenSettings={() => openSettings("appearance")}
+    onToggleTheme={() => (settings = { ...settings, theme: theme.resolved === "dark" ? "light" : "dark" })}
     settingsShortcut={formatShortcut(settings.shortcuts.openSettings, isMac)}
     onRefreshNotifications={() => void refreshGitHubNotifications(true)}
     onOpenGitHubNotification={(item) => void openGitHubNotification(item)}
@@ -1256,10 +1259,10 @@
     />
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {#if releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0}
-        <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
+        <div class="flex h-9 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
           <button
             class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
-              ? 'bg-app-panel text-app-text'
+              ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
               : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
             onclick={() => (activeView = "history")}
           >
@@ -1268,14 +1271,14 @@
           {#if releasesOpen}
             <div
               class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'releases'
-                ? 'bg-app-panel text-app-text'
+                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
                 : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
             >
               <button class="flex items-center gap-1.5" onclick={() => (activeView = "releases")}>
                 <IconPackage class="size-3.5 shrink-0 text-app-accent" />
                 <span>Releases</span>
               </button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
+              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
                 <IconX class="size-3" />
               </button>
             </div>
@@ -1283,14 +1286,14 @@
           {#if lfsOpen}
             <div
               class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'lfs'
-                ? 'bg-app-panel text-app-text'
+                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
                 : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
             >
               <button class="flex items-center gap-1.5" onclick={() => (activeView = "lfs")}>
                 <IconHardDrive class="size-3.5 shrink-0 text-app-accent" />
                 <span>Git LFS</span>
               </button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeLfs}>
+              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={closeLfs}>
                 <IconX class="size-3" />
               </button>
             </div>
@@ -1299,7 +1302,7 @@
             {@const key = `config:${fileName}`}
             <div
               class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === key
-                ? 'bg-app-panel text-app-text'
+                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
                 : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
               title={fileName}
             >
@@ -1307,10 +1310,10 @@
                 <IconFileCog class="size-3.5 shrink-0 text-app-accent" />
                 <span class="truncate">{fileName}</span>
                 {#if configDirty[fileName]}
-                  <span class="size-1.5 shrink-0 rounded-full bg-app-accent" title="Unsaved changes"></span>
+                  <span class="size-1.5 shrink-0 rounded-full bg-app-primary" title="Unsaved changes"></span>
                 {/if}
               </button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={() => closeConfigFile(fileName)}>
+              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={() => closeConfigFile(fileName)}>
                 <IconX class="size-3" />
               </button>
             </div>
@@ -1318,12 +1321,12 @@
           {#each diffTabs as t (t.key)}
             <div
               class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === t.key
-                ? 'bg-app-panel text-app-text'
+                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
                 : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
               title={t.source.path}
             >
               <button class="min-w-0 truncate" onclick={() => (activeView = t.key)}>{t.title}</button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={() => closeDiff(t.key)}>
+              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={() => closeDiff(t.key)}>
                 <IconX class="size-3" />
               </button>
             </div>

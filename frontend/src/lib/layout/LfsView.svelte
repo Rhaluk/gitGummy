@@ -985,7 +985,7 @@
           </span>
           {#if installed && effectiveVersion}
             <span
-              class="shrink-0 rounded border border-app-border bg-app-bg px-1.5 py-0.5 font-mono text-[10px] text-app-muted"
+              class="shrink-0 rounded-md border border-app-border bg-app-bg px-1.5 py-0.5 font-mono text-[10px] text-app-muted"
               title="Installed git-lfs version"
             >
               {effectiveVersion}
@@ -1003,7 +1003,7 @@
       </div>
       <button
         type="button"
-        class="shrink-0 rounded p-1.5 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text"
+        class="shrink-0 rounded-md p-1.5 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text"
         title="Close Git LFS manager (Esc)"
         aria-label="Close Git LFS manager"
         onclick={onClose}
@@ -1020,7 +1020,7 @@
         {#if !lfsState.hooksInitialized}
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
             disabled={globallyBusy}
             title="Install Git LFS hooks in this repository (git lfs install --local)"
             onclick={() => void initializeLfs()}
@@ -1035,7 +1035,7 @@
         {/if}
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-45"
+          class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-45"
           disabled={globallyBusy}
           title={selectedRemote
             ? `Download all LFS objects from ${selectedRemote} (git lfs pull)`
@@ -1052,7 +1052,7 @@
         <span class="inline-flex" title={uploadTitle}>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-45"
+            class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-45"
             disabled={globallyBusy || !selectedRemote}
             title={uploadTitle}
             onclick={() => void uploadObjects()}
@@ -1069,7 +1069,7 @@
       {/if}
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover"
+        class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover"
         title="Open .gitattributes in the repository file editor"
         onclick={onOpenGitattributes}
       >
@@ -1078,7 +1078,7 @@
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover"
+        class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-xs font-medium text-app-text transition-colors hover:bg-app-hover"
         title="Open Git LFS settings: auto-download, concurrent transfers, and cache retention"
         onclick={onOpenSettings}
       >
@@ -1105,7 +1105,7 @@
                 <select
                   bind:value={selectedRemote}
                   disabled={globallyBusy}
-                  class="appearance-none rounded border border-app-border bg-app-bg py-1 pr-6 pl-2 font-mono text-[11px] leading-4 text-app-text outline-none focus:border-app-accent disabled:cursor-not-allowed disabled:opacity-50"
+                  class="appearance-none rounded-md border border-app-border bg-app-bg py-1 pr-6 pl-2 font-mono text-[11px] leading-4 text-app-text outline-none focus:border-app-accent disabled:cursor-not-allowed disabled:opacity-50"
                   aria-label="Remote used for LFS transfers"
                 >
                   {#each remotes as remote (remote)}
@@ -1145,36 +1145,36 @@
           >
             <div class="flex flex-col gap-3">
               <div class="animate-pulse rounded-lg border border-app-border bg-app-panel p-3">
-                <div class="h-3 w-28 rounded bg-app-hover"></div>
+                <div class="h-3 w-28 rounded-md bg-app-hover"></div>
                 <div class="mt-3 flex flex-wrap gap-1.5">
-                  <div class="h-6 w-16 rounded bg-app-hover/70"></div>
-                  <div class="h-6 w-20 rounded bg-app-hover/70"></div>
-                  <div class="h-6 w-14 rounded bg-app-hover/70"></div>
+                  <div class="h-6 w-16 rounded-md bg-app-hover/70"></div>
+                  <div class="h-6 w-20 rounded-md bg-app-hover/70"></div>
+                  <div class="h-6 w-14 rounded-md bg-app-hover/70"></div>
                 </div>
-                <div class="mt-3 h-8 w-full rounded bg-app-hover/60"></div>
+                <div class="mt-3 h-8 w-full rounded-md bg-app-hover/60"></div>
                 <div class="mt-3 space-y-1.5">
-                  <div class="h-7 w-full rounded bg-app-hover/50"></div>
-                  <div class="h-7 w-full rounded bg-app-hover/50"></div>
+                  <div class="h-7 w-full rounded-md bg-app-hover/50"></div>
+                  <div class="h-7 w-full rounded-md bg-app-hover/50"></div>
                 </div>
               </div>
               <div class="animate-pulse rounded-lg border border-app-border bg-app-panel p-3">
-                <div class="h-3 w-36 rounded bg-app-hover"></div>
+                <div class="h-3 w-36 rounded-md bg-app-hover"></div>
                 <div class="mt-3 grid grid-cols-2 gap-2">
-                  <div class="h-16 rounded bg-app-hover/60"></div>
-                  <div class="h-16 rounded bg-app-hover/60"></div>
+                  <div class="h-16 rounded-md bg-app-hover/60"></div>
+                  <div class="h-16 rounded-md bg-app-hover/60"></div>
                 </div>
-                <div class="mt-3 h-7 w-2/3 rounded bg-app-hover/50"></div>
+                <div class="mt-3 h-7 w-2/3 rounded-md bg-app-hover/50"></div>
               </div>
             </div>
             <div class="animate-pulse rounded-lg border border-app-border bg-app-panel p-3">
-              <div class="h-3 w-40 rounded bg-app-hover"></div>
+              <div class="h-3 w-40 rounded-md bg-app-hover"></div>
               <div class="mt-3 flex gap-2">
-                <div class="h-6 w-48 rounded bg-app-hover/60"></div>
-                <div class="ml-auto h-6 w-32 rounded bg-app-hover/60"></div>
+                <div class="h-6 w-48 rounded-md bg-app-hover/60"></div>
+                <div class="ml-auto h-6 w-32 rounded-md bg-app-hover/60"></div>
               </div>
               <div class="mt-3 space-y-1.5">
                 {#each [0, 1, 2, 3, 4, 5, 6] as row (row)}
-                  <div class="h-8 w-full rounded bg-app-hover/50"></div>
+                  <div class="h-8 w-full rounded-md bg-app-hover/50"></div>
                 {/each}
               </div>
             </div>
@@ -1196,7 +1196,7 @@
           </p>
           <button
             type="button"
-            class="mt-1 inline-flex items-center gap-1.5 rounded bg-app-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={loading}
             title="Retry loading the Git LFS state for this repository"
             onclick={() => void loadAll(repoPath)}
@@ -1215,7 +1215,7 @@
             <div class="min-w-0 flex-1 leading-relaxed break-words select-text">{error}</div>
             <button
               type="button"
-              class="shrink-0 rounded p-0.5 text-red-300/80 transition-colors hover:bg-red-900/40 hover:text-red-100"
+              class="shrink-0 rounded-md p-0.5 text-red-300/80 transition-colors hover:bg-red-900/40 hover:text-red-100"
               title="Dismiss error"
               aria-label="Dismiss error"
               onclick={() => (error = "")}
@@ -1240,7 +1240,7 @@
               {#if isMac}
                 <div class="flex flex-wrap items-center gap-2">
                   <code
-                    class="rounded border border-red-900/60 bg-app-bg px-2 py-1 font-mono text-[11px] text-app-text select-text"
+                    class="rounded-md border border-red-900/60 bg-app-bg px-2 py-1 font-mono text-[11px] text-app-text select-text"
                   >
                     brew install git-lfs
                   </code>
@@ -1257,7 +1257,7 @@
             </div>
             <button
               type="button"
-              class="inline-flex shrink-0 items-center gap-1 rounded border border-red-900/70 bg-red-950/40 px-2 py-1 text-[11px] font-medium text-red-100 transition-colors hover:bg-red-900/40 disabled:cursor-not-allowed disabled:opacity-50"
+              class="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-900/70 bg-red-950/40 px-2 py-1 text-[11px] font-medium text-red-100 transition-colors hover:bg-red-900/40 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={loading || refreshing}
               title="Re-check whether git-lfs is installed"
               onclick={() => void loadAll(repoPath)}
@@ -1300,7 +1300,7 @@
                     {#if pattern}
                       <button
                         type="button"
-                        class="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+                        class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-45"
                         disabled={globallyBusy}
                         title={`Add ${pattern} to .gitattributes so files like this are stored with Git LFS`}
                         onclick={() => void trackLargePattern(file)}
@@ -1315,7 +1315,7 @@
                     {/if}
                     <button
                       type="button"
-                      class="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-transparent px-2 py-1 text-[11px] font-medium text-amber-100/90 transition-colors hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-45"
+                      class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-transparent px-2 py-1 text-[11px] font-medium text-amber-100/90 transition-colors hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-45"
                       disabled={globallyBusy}
                       title={`Track only this file: ${file.path}`}
                       onclick={() => void trackLargeFile(file)}
@@ -1359,12 +1359,12 @@
                     {#each patterns as pattern (pattern)}
                       {@const untracking = busy[`untrack:${pattern}`]}
                       <span
-                        class="inline-flex max-w-full items-center gap-1 rounded border border-app-border bg-app-bg py-0.5 pr-0.5 pl-1.5 font-mono text-[11px] leading-5 text-app-text"
+                        class="inline-flex max-w-full items-center gap-1 rounded-md border border-app-border bg-app-bg py-0.5 pr-0.5 pl-1.5 font-mono text-[11px] leading-5 text-app-text"
                       >
                         <span class="truncate" title="Tracked pattern: {pattern}">{pattern}</span>
                         <button
                           type="button"
-                          class="shrink-0 rounded p-0.5 text-app-muted transition-colors hover:bg-app-hover hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
+                          class="shrink-0 rounded-md p-0.5 text-app-muted transition-colors hover:bg-app-hover hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                           disabled={!installed || globallyBusy}
                           title={`Stop tracking ${pattern}`}
                           aria-label={`Stop tracking ${pattern}`}
@@ -1396,11 +1396,11 @@
                     spellcheck="false"
                     autocomplete="off"
                     aria-label="Add a tracking pattern, for example *.glb"
-                    class="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent disabled:cursor-not-allowed disabled:opacity-50 select-text"
+                    class="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent disabled:cursor-not-allowed disabled:opacity-50 select-text"
                   />
                   <button
                     type="submit"
-                    class="inline-flex shrink-0 items-center gap-1 rounded bg-app-accent px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-md bg-app-primary px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                     disabled={!installed || globallyBusy || !newPattern.trim()}
                     title="Add this pattern to .gitattributes (Enter)"
                   >
@@ -1438,7 +1438,7 @@
                         <div class="flex items-center gap-1 py-0.5 pr-1 pl-0.5">
                           <button
                             type="button"
-                            class="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-1 text-left text-[11px] text-app-text transition-colors hover:bg-app-hover"
+                            class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-1 text-left text-[11px] text-app-text transition-colors hover:bg-app-hover"
                             aria-expanded={presetOpen}
                             title={`Show the ${preset.label} extensions and the repository files they cover`}
                             onclick={() => void togglePreset(preset)}
@@ -1451,7 +1451,7 @@
                             <span class="truncate font-medium">{preset.label}</span>
                             {#if preset.id.startsWith("custom:")}
                               <span
-                                class="shrink-0 rounded bg-app-accent/15 px-1 text-[9px] font-medium text-app-accent"
+                                class="shrink-0 rounded-md bg-app-accent/15 px-1 text-[9px] font-medium text-app-accent"
                                 title="Custom preset, managed in Settings → Git LFS"
                               >
                                 Custom
@@ -1535,13 +1535,13 @@
                               </div>
                               {#if preview.data.files.length === 0}
                                 <div
-                                  class="rounded border border-dashed border-app-border bg-app-panel/40 px-2 py-2 text-center text-[10px] leading-relaxed text-app-muted"
+                                  class="rounded-md border border-dashed border-app-border bg-app-panel/40 px-2 py-2 text-center text-[10px] leading-relaxed text-app-muted"
                                 >
                                   No repository files match these extensions yet.
                                 </div>
                               {:else}
                                 <div
-                                  class="max-h-44 overflow-y-auto rounded border border-app-border/70 bg-app-panel/40"
+                                  class="max-h-44 overflow-y-auto rounded-md border border-app-border/70 bg-app-panel/40"
                                 >
                                   {#each preview.data.files as file (file.path)}
                                     <div
@@ -1555,7 +1555,7 @@
                                       </span>
                                       {#if file.tracked}
                                         <span
-                                          class="shrink-0 rounded bg-app-accent/15 px-1 text-[9px] font-medium text-app-accent"
+                                          class="shrink-0 rounded-md bg-app-accent/15 px-1 text-[9px] font-medium text-app-accent"
                                           title="Already stored as an LFS object"
                                         >
                                           LFS
@@ -1628,7 +1628,7 @@
                   <div class="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-bg px-2.5 py-1.5 text-[11px] font-medium text-app-text transition-colors hover:border-app-accent/50 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-[11px] font-medium text-app-text transition-colors hover:border-app-accent/50 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-45"
                       disabled={!installed || globallyBusy}
                       title="Run git lfs prune --dry-run to preview how much old cache can be cleaned"
                       onclick={() => void prune(true)}
@@ -1689,7 +1689,7 @@
                       </span>
                       <button
                         type="button"
-                        class="rounded p-0.5 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text"
+                        class="rounded-md p-0.5 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text"
                         title="Dismiss prune output"
                         aria-label="Dismiss prune output"
                         onclick={() => (pruneResult = null)}
@@ -1731,7 +1731,7 @@
                       aria-label="Auto-download LFS files on Pull"
                       disabled={!installed || globallyBusy}
                       class="relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-40 {autoDownload
-                        ? 'border-app-accent bg-app-accent'
+                        ? 'border-app-accent bg-app-primary'
                         : 'border-app-border bg-app-bg'}"
                       title={autoDownload
                         ? "Auto-download is on. Turn off to enable On-Demand Mode (repo-local skip-smudge)."
@@ -1746,7 +1746,7 @@
                     </button>
                   </div>
                   <p
-                    class="mt-2 rounded border border-app-border/70 bg-app-bg/40 px-2.5 py-2 text-[10px] leading-relaxed text-app-muted"
+                    class="mt-2 rounded-md border border-app-border/70 bg-app-bg/40 px-2.5 py-2 text-[10px] leading-relaxed text-app-muted"
                   >
                     Changing this writes a
                     <span class="font-mono text-app-text">repo-local skip-smudge</span> setting, so it only
@@ -1770,7 +1770,7 @@
                     </span>
                     <button
                       type="button"
-                      class="inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium text-app-accent transition-colors hover:bg-app-accent/10"
+                      class="inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium text-app-accent transition-colors hover:bg-app-accent/10"
                       title="Open Git LFS settings"
                       onclick={onOpenSettings}
                     >
@@ -1813,7 +1813,7 @@
               </div>
               <button
                 type="button"
-                class="shrink-0 rounded p-1 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text disabled:cursor-not-allowed disabled:opacity-40"
+                class="shrink-0 rounded-md p-1 text-app-muted transition-colors hover:bg-app-hover hover:text-app-text disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={loading || globallyBusy || !lfsState}
                 title="Refresh LFS files, cache stats, and remotes"
                 aria-label="Refresh LFS state"
@@ -1858,7 +1858,7 @@
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 rounded border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-app-accent/50 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  class="inline-flex items-center gap-1 rounded-md border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-app-accent/50 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={!installed ||
                     globallyBusy ||
                     !lfsState ||
@@ -1875,7 +1875,7 @@
                 </button>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 rounded border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-red-900/60 hover:bg-app-hover hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
+                  class="inline-flex items-center gap-1 rounded-md border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-red-900/60 hover:bg-app-hover hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={!installed || globallyBusy || !lfsState || selectedOffloadableCount === 0}
                   title={bulkFreeTitle}
                   onclick={() => void freeSelected()}
@@ -1938,7 +1938,7 @@
                   </p>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 rounded border border-app-border bg-app-bg px-2.5 py-1 text-[11px] font-medium text-app-text transition-colors hover:bg-app-hover"
+                    class="inline-flex items-center gap-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1 text-[11px] font-medium text-app-text transition-colors hover:bg-app-hover"
                     title="Show all tracked LFS files"
                     onclick={() => setFilter("all")}
                   >
@@ -2030,7 +2030,7 @@
                         {#if file.downloaded}
                           <button
                             type="button"
-                            class="inline-flex w-full items-center justify-center gap-1 rounded border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-red-900/60 hover:bg-app-hover hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
+                            class="inline-flex w-full items-center justify-center gap-1 rounded-md border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-red-900/60 hover:bg-app-hover hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={!installed || globallyBusy}
                             title="Free local copy: replace this file in the working tree with a 130-byte pointer. The object stays in Git LFS and the local cache."
                             onclick={() => void freeFile(file)}
@@ -2046,7 +2046,7 @@
                         {:else}
                           <button
                             type="button"
-                            class="inline-flex w-full items-center justify-center gap-1 rounded border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-app-accent/50 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            class="inline-flex w-full items-center justify-center gap-1 rounded-md border border-app-border bg-app-bg px-2 py-1 text-[11px] font-medium text-app-text transition-colors hover:border-app-accent/50 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={!installed || globallyBusy}
                             title={selectedRemote
                               ? `Download this file from ${selectedRemote} (git lfs pull)`

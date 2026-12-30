@@ -1,4 +1,7 @@
 <script lang="ts">
+  import IconMonitor from "~icons/lucide/monitor";
+  import IconSun from "~icons/lucide/sun";
+  import IconMoon from "~icons/lucide/moon";
   import { onMount, type Component } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
@@ -344,6 +347,12 @@
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
   });
+
+  const THEMES = [
+    { id: "system", label: "System", icon: IconMonitor },
+    { id: "light", label: "Light", icon: IconSun },
+    { id: "dark", label: "Dark", icon: IconMoon },
+  ] as const;
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -367,13 +376,13 @@
     <div class="flex h-11 shrink-0 items-center justify-between border-b border-app-border bg-app-bar px-4">
       <div class="flex items-center gap-2">
         <span class="text-sm font-semibold text-app-text">Settings</span>
-        <span class="rounded border border-app-border bg-app-bg px-1.5 py-0.5 font-mono text-[10px] text-app-muted">
+        <span class="rounded-md border border-app-border bg-app-bg px-1.5 py-0.5 font-mono text-[10px] text-app-muted">
           {formatShortcut(settings.shortcuts.openSettings, isMac)}
         </span>
       </div>
       <button
         type="button"
-        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
         title="Close (Esc)"
         onclick={onClose}
       >
@@ -407,25 +416,29 @@
         {#if activeTab === "appearance"}
           <div class="space-y-5">
             <div>
-              <h3 class="text-sm font-semibold text-app-text">Themes</h3>
-              <p class="mt-0.5 text-xs text-app-muted">
-                Custom workspace color themes will be configurable here.
-              </p>
+              <h3 class="text-sm font-semibold text-app-text">Theme</h3>
+              <p class="mt-0.5 text-xs text-app-muted">System follows your OS light or dark setting.</p>
 
-              <div
-                class="mt-3 flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-app-border bg-app-bg/40 px-4 py-8 text-center"
-              >
-                <IconPalette class="size-6 text-app-muted/60" />
-                <div class="text-xs font-medium text-app-text">No themes installed yet</div>
-                <div class="text-[11px] text-app-muted">
-                  Theme support is reserved here and will be added in a future update.
-                </div>
+              <div class="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Theme">
+                {#each THEMES as t (t.id)}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.theme === t.id}
+                    class="flex items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-xs font-medium {settings.theme === t.id
+                      ? 'border-app-accent bg-app-accent-wash text-app-accent'
+                      : 'border-app-border text-app-text hover:bg-app-hover'}"
+                    onclick={() => update({ theme: t.id })}
+                  >
+                    <t.icon class="size-4" />{t.label}
+                  </button>
+                {/each}
               </div>
             </div>
 
             <div class="border-t border-app-border pt-4">
               <h3 class="text-sm font-semibold text-app-text">Commit Graph</h3>
-              <label class="mt-3 flex cursor-pointer items-start justify-between gap-4 rounded border border-app-border bg-app-bg/50 px-3 py-2.5">
+              <label class="mt-3 flex cursor-pointer items-start justify-between gap-4 rounded-md border border-app-border bg-app-bg/50 px-3 py-2.5">
                 <div>
                   <div class="text-xs font-medium text-app-text">Show GitHub author avatars on graph</div>
                   <div class="mt-0.5 text-[11px] text-app-muted">
@@ -447,12 +460,12 @@
               <div>
                 <h3 class="text-sm font-semibold text-app-text">Keyboard Shortcuts</h3>
                 <p class="mt-0.5 text-xs text-app-muted">
-                  Click any shortcut to record a new key combination. Press <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Esc</kbd> to cancel.
+                  Click any shortcut to record a new key combination. Press <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Esc</kbd> to cancel.
                 </p>
               </div>
               <button
                 type="button"
-                class="inline-flex shrink-0 items-center gap-1 rounded border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+                class="inline-flex shrink-0 items-center gap-1 rounded-md border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
                 onclick={resetAllShortcuts}
               >
                 <IconRotateCcw class="size-3" />
@@ -461,7 +474,7 @@
             </div>
 
             {#if shortcutError}
-              <div class="rounded border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
+              <div class="rounded-md border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-300">
                 {shortcutError}
               </div>
             {/if}
@@ -493,7 +506,7 @@
                         {#if !isDefaultShortcut(meta.id)}
                           <button
                             type="button"
-                            class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+                            class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
                             title="Reset to default ({formatShortcut(DEFAULT_SHORTCUTS[meta.id], isMac)})"
                             onclick={() => resetShortcut(meta.id)}
                           >
@@ -518,29 +531,29 @@
               <div class="grid grid-cols-1 gap-1.5 rounded-md border border-app-border bg-app-bg/40 p-3 text-xs text-app-muted sm:grid-cols-2">
                 <div class="flex items-center justify-between gap-2">
                   <span>Accept top suggestion</span>
-                  <kbd class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">Tab</kbd>
+                  <kbd class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">Tab</kbd>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <span>Browse suggestions bar</span>
-                  <kbd class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">Tab × 2</kbd>
+                  <kbd class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">Tab × 2</kbd>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <span>Move inside suggestions bar</span>
-                  <kbd class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">← ↑ ↓ →</kbd>
+                  <kbd class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">← ↑ ↓ →</kbd>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <span>Jump to row / column edge</span>
-                  <kbd class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">
+                  <kbd class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">
                     {isMac ? "⌘ + Arrows" : "Home / End"}
                   </kbd>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <span>Drill into highlighted folder</span>
-                  <kbd class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">/</kbd>
+                  <kbd class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">/</kbd>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <span>Insert selection / return</span>
-                  <kbd class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">Enter / Esc</kbd>
+                  <kbd class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[11px] text-app-text">Enter / Esc</kbd>
                 </div>
               </div>
             </div>
@@ -555,7 +568,7 @@
               </p>
             </div>
 
-            <label class="flex cursor-pointer items-start justify-between gap-4 rounded border border-app-border bg-app-bg/50 px-3 py-2.5">
+            <label class="flex cursor-pointer items-start justify-between gap-4 rounded-md border border-app-border bg-app-bg/50 px-3 py-2.5">
               <div>
                 <div class="text-xs font-medium text-app-text">Show inline Tab completion preview</div>
                 <div class="mt-0.5 text-[11px] text-app-muted">
@@ -570,7 +583,7 @@
               />
             </label>
 
-            <label class="flex cursor-pointer items-start justify-between gap-4 rounded border border-app-border bg-app-bg/50 px-3 py-2.5">
+            <label class="flex cursor-pointer items-start justify-between gap-4 rounded-md border border-app-border bg-app-bg/50 px-3 py-2.5">
               <div>
                 <div class="text-xs font-medium text-app-text">Open suggestions panel by default</div>
                 <div class="mt-0.5 text-[11px] text-app-muted">
@@ -594,7 +607,7 @@
               </p>
             </div>
 
-            <div class="rounded border border-app-border bg-app-bg/50 p-3.5">
+            <div class="rounded-md border border-app-border bg-app-bg/50 p-3.5">
               <div class="flex items-center justify-between">
                 <div>
                   <div class="text-xs font-medium text-app-text">Font size</div>
@@ -603,7 +616,7 @@
                 <div class="flex items-center gap-2">
                   <button
                     type="button"
-                    class="rounded border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
+                    class="rounded-md border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
                     disabled={settings.terminalFontSize <= 10}
                     onclick={() => update({ terminalFontSize: Math.max(10, settings.terminalFontSize - 1) })}
                   >
@@ -614,7 +627,7 @@
                   </span>
                   <button
                     type="button"
-                    class="rounded border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
+                    class="rounded-md border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
                     disabled={settings.terminalFontSize >= 18}
                     onclick={() => update({ terminalFontSize: Math.min(18, settings.terminalFontSize + 1) })}
                   >
@@ -634,7 +647,7 @@
               />
 
               <div
-                class="mt-3 rounded border border-app-border bg-app-bg px-3 py-2 font-mono text-app-text"
+                class="mt-3 rounded-md border border-app-border bg-app-bg px-3 py-2 font-mono text-app-text"
                 style="font-size: {settings.terminalFontSize}px; line-height: 1.35;"
               >
                 <span class="text-app-accent">~/GitGummy</span> $ git status --short
@@ -652,7 +665,7 @@
               </div>
               <button
                 type="button"
-                class="inline-flex shrink-0 items-center gap-1.5 rounded border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
                 disabled={lfsLoading}
                 title="Reload Git LFS settings"
                 onclick={() => void loadLfsConfig()}
@@ -663,19 +676,19 @@
             </div>
 
             {#if lfsError}
-              <div class="rounded border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+              <div class="rounded-md border border-red-900/60 bg-red-950/30 px-3 py-2 text-xs text-red-300">
                 {lfsError}
               </div>
             {/if}
 
             {#if lfsLoading && !lfsConfig}
-              <div class="rounded border border-app-border bg-app-bg/50 px-3 py-6 text-center text-xs text-app-muted">
+              <div class="rounded-md border border-app-border bg-app-bg/50 px-3 py-6 text-center text-xs text-app-muted">
                 Loading Git LFS settings...
               </div>
             {:else if lfsConfig}
               {@const installed = lfsConfig.installed}
               {@const version = lfsConfig.version?.trim() || ""}
-              <div class="rounded border border-app-border bg-app-bg/50 p-3.5">
+              <div class="rounded-md border border-app-border bg-app-bg/50 p-3.5">
                 <div class="flex items-center gap-3">
                   <div
                     class="flex size-9 shrink-0 items-center justify-center rounded-full border border-app-border bg-app-panel {installed
@@ -702,10 +715,10 @@
                 </div>
                 {#if !installed}
                   <div
-                    class="mt-3 rounded border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-300"
+                    class="mt-3 rounded-md border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-300"
                   >
                     Git LFS was not found. Install it with
-                    <code class="mx-1 rounded bg-app-bg px-1.5 py-0.5 font-mono text-app-text">brew install git-lfs</code>
+                    <code class="mx-1 rounded-md bg-app-bg px-1.5 py-0.5 font-mono text-app-text">brew install git-lfs</code>
                     then reload this tab.
                   </div>
                 {/if}
@@ -735,7 +748,7 @@
                   />
                 </label>
 
-                <div class="rounded border border-app-border bg-app-bg/50 p-3.5 {installed ? '' : 'opacity-50'}">
+                <div class="rounded-md border border-app-border bg-app-bg/50 p-3.5 {installed ? '' : 'opacity-50'}">
                   <div class="flex items-center justify-between gap-3">
                     <div>
                       <div class="text-xs font-medium text-app-text">Concurrent Transfers</div>
@@ -744,7 +757,7 @@
                     <div class="flex items-center gap-2">
                       <button
                         type="button"
-                        class="rounded border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
+                        class="rounded-md border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
                         disabled={!installed || lfsSaving || lfsConcurrent <= 1}
                         onclick={() => {
                           lfsConcurrent = Math.max(1, lfsConcurrent - 1);
@@ -756,7 +769,7 @@
                       <span class="w-9 text-center font-mono text-xs font-medium text-app-text">{lfsConcurrent}</span>
                       <button
                         type="button"
-                        class="rounded border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
+                        class="rounded-md border border-app-border bg-app-panel px-2 py-0.5 text-xs hover:bg-app-hover disabled:opacity-40"
                         disabled={!installed || lfsSaving || lfsConcurrent >= 16}
                         onclick={() => {
                           lfsConcurrent = Math.min(16, lfsConcurrent + 1);
@@ -782,7 +795,7 @@
                   />
                 </div>
 
-                <div class="rounded border border-app-border bg-app-bg/50 p-3.5 {installed ? '' : 'opacity-50'}">
+                <div class="rounded-md border border-app-border bg-app-bg/50 p-3.5 {installed ? '' : 'opacity-50'}">
                   <div class="flex items-center justify-between gap-3">
                     <div>
                       <div class="text-xs font-medium text-app-text">Prune Retention Days</div>
@@ -822,7 +835,7 @@
                 </div>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1.5 rounded bg-app-accent px-3 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-40"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-40"
                   disabled={!installed || lfsSaving || lfsLoading}
                   onclick={() => void saveLfsConfig()}
                 >
@@ -838,7 +851,7 @@
                 </p>
                 <button
                   type="button"
-                  class="mt-3 inline-flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-3 py-1.5 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  class="mt-3 inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-panel px-3 py-1.5 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={!hasRepo}
                   title={hasRepo ? "Open the LFS manager for the active repository" : "Open a repository first"}
                   onclick={() => onOpenLfs()}
@@ -848,7 +861,7 @@
                 </button>
               </div>
             {:else}
-              <div class="rounded border border-app-border bg-app-bg/50 px-3 py-6 text-center text-xs text-app-muted">
+              <div class="rounded-md border border-app-border bg-app-bg/50 px-3 py-6 text-center text-xs text-app-muted">
                 Could not load Git LFS settings.
               </div>
             {/if}
@@ -865,7 +878,7 @@
                 </div>
                 <button
                   type="button"
-                  class="inline-flex shrink-0 items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={editingPresetId !== null || customPresets.length >= MAX_CUSTOM_PRESETS}
                   title="Create a new LFS preset"
                   onclick={startAddPreset}
@@ -877,7 +890,7 @@
 
               {#if editingPresetId !== null}
                 <form
-                  class="mt-3 space-y-2.5 rounded border border-app-border bg-app-bg/50 p-3"
+                  class="mt-3 space-y-2.5 rounded-md border border-app-border bg-app-bg/50 p-3"
                   onsubmit={(e) => {
                     e.preventDefault();
                     savePreset();
@@ -898,7 +911,7 @@
                       placeholder="e.g. Unreal Source Assets"
                       spellcheck="false"
                       autocomplete="off"
-                      class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                      class="w-full rounded-md border border-app-border bg-app-panel px-2.5 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
                     />
                   </div>
                   <div>
@@ -915,7 +928,7 @@
                       placeholder="*.fbx, *.glb, *.uasset"
                       spellcheck="false"
                       autocomplete="off"
-                      class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                      class="w-full rounded-md border border-app-border bg-app-panel px-2.5 py-1.5 font-mono text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
                     />
                     <p class="mt-1 text-[10px] text-app-muted">
                       Separate patterns with commas or spaces. Glob wildcards are supported
@@ -924,21 +937,21 @@
                     </p>
                   </div>
                   {#if presetError}
-                    <div class="rounded border border-red-900/60 bg-red-950/30 px-2.5 py-1.5 text-[11px] text-red-300">
+                    <div class="rounded-md border border-red-900/60 bg-red-950/30 px-2.5 py-1.5 text-[11px] text-red-300">
                       {presetError}
                     </div>
                   {/if}
                   <div class="flex items-center justify-end gap-1.5">
                     <button
                       type="button"
-                      class="rounded border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+                      class="rounded-md border border-app-border px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
                       onclick={cancelPresetEdit}
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      class="inline-flex items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+                      class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
                     >
                       <IconCheck class="size-3.5" />
                       <span>{editingPresetId ? "Save Preset" : "Create Preset"}</span>
@@ -950,7 +963,7 @@
               {#if customPresets.length === 0}
                 {#if editingPresetId === null}
                   <div
-                    class="mt-3 rounded border border-dashed border-app-border bg-app-bg/40 px-3 py-4 text-center text-[11px] leading-relaxed text-app-muted"
+                    class="mt-3 rounded-md border border-dashed border-app-border bg-app-bg/40 px-3 py-4 text-center text-[11px] leading-relaxed text-app-muted"
                   >
                     No custom presets yet. Click <span class="text-app-text">New Preset</span> to bundle your
                     own extensions for one-click LFS tracking.
@@ -960,7 +973,7 @@
                 <div class="mt-3 space-y-1.5">
                   {#each customPresets as preset (preset.id)}
                     <div
-                      class="rounded border border-app-border bg-app-bg/50 px-3 py-2"
+                      class="rounded-md border border-app-border bg-app-bg/50 px-3 py-2"
                       class:opacity-60={editingPresetId !== null && editingPresetId !== preset.id}
                     >
                       <div class="flex items-center justify-between gap-2">
@@ -975,7 +988,7 @@
                         <div class="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
-                            class="rounded border border-app-border bg-app-panel px-2 py-1 text-[11px] font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            class="rounded-md border border-app-border bg-app-panel px-2 py-1 text-[11px] font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={editingPresetId !== null}
                             title="Edit this preset"
                             onclick={() => startEditPreset(preset)}
@@ -984,7 +997,7 @@
                           </button>
                           <button
                             type="button"
-                            class="rounded border border-app-border px-2 py-1 text-[11px] text-red-300 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
+                            class="rounded-md border border-app-border px-2 py-1 text-[11px] text-red-300 hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={editingPresetId !== null}
                             title="Delete this preset"
                             onclick={() => removePreset(preset.id)}
@@ -1012,7 +1025,7 @@
               </p>
             </div>
 
-            <label class="flex cursor-pointer items-start justify-between gap-4 rounded border border-app-border bg-app-bg/50 px-3 py-2.5">
+            <label class="flex cursor-pointer items-start justify-between gap-4 rounded-md border border-app-border bg-app-bg/50 px-3 py-2.5">
               <div>
                 <div class="text-xs font-medium text-app-text">Show popup toast alerts</div>
                 <div class="mt-0.5 text-[11px] text-app-muted">
@@ -1027,7 +1040,7 @@
               />
             </label>
 
-            <div class="flex items-center justify-between gap-4 rounded border border-app-border bg-app-bg/50 px-3 py-2.5">
+            <div class="flex items-center justify-between gap-4 rounded-md border border-app-border bg-app-bg/50 px-3 py-2.5">
               <div>
                 <div class="text-xs font-medium text-app-text">GitHub notifications refresh interval</div>
                 <div class="mt-0.5 text-[11px] text-app-muted">
@@ -1037,7 +1050,7 @@
               <select
                 value={settings.notificationPollSeconds}
                 onchange={(e) => update({ notificationPollSeconds: Number(e.currentTarget.value) })}
-                class="rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs text-app-text outline-none focus:border-app-accent"
+                class="rounded-md border border-app-border bg-app-panel px-2.5 py-1 text-xs text-app-text outline-none focus:border-app-accent"
               >
                 <option value={30}>Every 30 seconds</option>
                 <option value={60}>Every 1 minute</option>
@@ -1046,7 +1059,7 @@
               </select>
             </div>
 
-            <div class="rounded border border-app-border bg-app-bg/50">
+            <div class="rounded-md border border-app-border bg-app-bg/50">
               <div class="flex items-center justify-between gap-3 border-b border-app-border px-3 py-2.5">
                 <div>
                   <div class="text-xs font-medium text-app-text">GitHub Accounts</div>
@@ -1056,7 +1069,7 @@
                 </div>
                 <button
                   type="button"
-                  class="inline-flex shrink-0 items-center gap-1.5 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+                  class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
                   onclick={() => {
                     onClose();
                     onOpenGitHubAuth();
@@ -1092,7 +1105,7 @@
                               {acc.name || `@${acc.login}`}
                             </span>
                             {#if acc.active}
-                              <span class="inline-flex items-center gap-0.5 rounded bg-app-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-app-accent">
+                              <span class="inline-flex items-center gap-0.5 rounded-md bg-app-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-app-accent">
                                 <IconCheck class="size-2.5" />
                                 Active
                               </span>
@@ -1105,7 +1118,7 @@
                         {#if !acc.active}
                           <button
                             type="button"
-                            class="rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover"
+                            class="rounded-md border border-app-border bg-app-panel px-2.5 py-1 text-xs font-medium text-app-text hover:border-app-accent/60 hover:bg-app-hover"
                             onclick={() => onSwitchGitHubAccount(acc.login)}
                           >
                             Switch
@@ -1113,7 +1126,7 @@
                         {/if}
                         <button
                           type="button"
-                          class="rounded border border-app-border px-2 py-1 text-xs text-red-300 hover:bg-app-hover"
+                          class="rounded-md border border-app-border px-2 py-1 text-xs text-red-300 hover:bg-app-hover"
                           onclick={() => (acc.active ? onSignOutGitHub() : onRemoveGitHubAccount(acc.login))}
                         >
                           {acc.active && savedAccounts.length === 1 ? "Sign out" : "Remove"}
@@ -1144,7 +1157,7 @@
     <div class="flex h-12 shrink-0 items-center justify-between border-t border-app-border bg-app-bar px-4">
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs text-app-muted hover:bg-app-hover hover:text-app-text"
         onclick={resetAllSettings}
       >
         <IconRotateCcw class="size-3.5" />
@@ -1152,7 +1165,7 @@
       </button>
       <button
         type="button"
-        class="rounded bg-app-accent px-4 py-1.5 text-xs font-medium text-white hover:brightness-110"
+        class="rounded-md bg-app-primary px-4 py-1.5 text-xs font-medium text-white hover:brightness-110"
         onclick={onClose}
       >
         Done

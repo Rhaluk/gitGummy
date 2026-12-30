@@ -67,13 +67,13 @@
   const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
   const dirName = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
   const btn =
-    "flex-1 rounded border border-app-border px-2 py-1.5 text-xs text-app-text hover:bg-app-hover disabled:opacity-50 disabled:hover:bg-transparent";
+    "flex-1 rounded-md border border-app-border px-2 py-1.5 text-xs text-app-text hover:bg-app-hover disabled:opacity-50 disabled:hover:bg-transparent";
 </script>
 
 <aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
     <span class="font-mono text-[11px] tracking-wide text-app-muted">STASH · {stash.ref}</span>
-    <button class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
+    <button class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>
       <IconX class="size-3.5" />
     </button>
   </div>

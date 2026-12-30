@@ -120,7 +120,7 @@
       {#if signedIn}
         <button
           type="button"
-          class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+          class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
           title="Refresh GitHub notifications"
           disabled={loadingGitHub}
           onclick={onRefreshGitHub}
@@ -131,7 +131,7 @@
 
       <button
         type="button"
-        class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-35"
+        class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-35"
         title="Mark all as read"
         disabled={totalUnread === 0}
         onclick={onMarkAllRead}
@@ -142,7 +142,7 @@
       {#if activityItems.length > 0 && (tab === "activity" || tab === "all")}
         <button
           type="button"
-          class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+          class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text"
           title="Clear local activity log"
           onclick={onClearActivity}
         >
@@ -177,7 +177,7 @@
   {#if githubError && (tab === "github" || tab === "all") && signedIn}
     <div class="flex items-center justify-between gap-2 border-b border-amber-900/50 bg-amber-950/30 px-3 py-1.5 text-[11px] text-amber-300">
       <span class="truncate">{githubError}</span>
-      <button type="button" class="shrink-0 underline hover:text-white" onclick={onRefreshGitHub}>Retry</button>
+      <button type="button" class="shrink-0 underline hover:text-app-text" onclick={onRefreshGitHub}>Retry</button>
     </div>
   {/if}
 
@@ -194,7 +194,7 @@
         </p>
         <button
           type="button"
-          class="mt-1 inline-flex items-center gap-1.5 rounded bg-app-accent px-3 py-1.5 text-xs font-medium text-white hover:brightness-110"
+          class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-white hover:brightness-110"
           onclick={onSignInGitHub}
         >
           <IconGitHub class="size-3.5" />
@@ -257,7 +257,7 @@
                     {item.repo}
                   </span>
                   {#if item.reason}
-                    <span class="shrink-0 rounded bg-app-bg px-1 py-0.2 text-[10px] text-app-muted">
+                    <span class="shrink-0 rounded-md bg-app-bg px-1 py-0.2 text-[10px] text-app-muted">
                       {formatNotificationReason(item.reason)}
                     </span>
                   {/if}
@@ -274,7 +274,7 @@
                 {#if item.unread}
                   <button
                     type="button"
-                    class="rounded p-1 text-app-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-app-border hover:text-app-text"
+                    class="rounded-md p-1 text-app-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-app-border hover:text-app-text"
                     title="Mark as read"
                     onclick={(e) => {
                       e.stopPropagation();
@@ -283,7 +283,7 @@
                   >
                     <IconCheck class="size-3.5" />
                   </button>
-                  <span class="size-2 rounded-full bg-app-accent group-hover:hidden" title="Unread"></span>
+                  <span class="size-2 rounded-full bg-app-primary group-hover:hidden" title="Unread"></span>
                 {:else}
                   <IconExternal class="size-3 text-app-muted opacity-0 group-hover:opacity-100" />
                 {/if}
@@ -327,7 +327,7 @@
               </div>
 
               {#if act.unread}
-                <span class="mt-1.5 size-2 shrink-0 rounded-full {act.level === 'error' ? 'bg-red-400' : 'bg-app-accent'}"></span>
+                <span class="mt-1.5 size-2 shrink-0 rounded-full {act.level === 'error' ? 'bg-red-400' : 'bg-app-primary'}"></span>
               {/if}
             </div>
           {/if}

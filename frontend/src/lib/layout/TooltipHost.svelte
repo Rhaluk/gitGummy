@@ -36,7 +36,7 @@
     <span>{$activeTooltip.label}</span>
     {#if $activeTooltip.shortcut}
       <kbd
-        class="rounded border border-app-border bg-app-bg px-1.5 py-0.5 font-mono text-[10px] font-medium text-app-accent"
+        class="rounded-md border border-app-border bg-app-bg px-1.5 py-0.5 font-mono text-[10px] font-medium text-app-accent"
       >
         {$activeTooltip.shortcut}
       </kbd>
