@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelWidth } from "../panelSize.svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { CommitFile, StashEntry } from "../../../bindings/gitgummy/internal/git/models";
   import { relativeTime } from "../format";
@@ -70,7 +72,11 @@
     "flex-1 rounded-md border border-app-border px-2 py-1.5 text-xs text-app-text hover:bg-app-hover disabled:opacity-50 disabled:hover:bg-transparent";
 </script>
 
-<aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
+<aside
+  class="relative flex w-[min(28rem,34vw)] max-w-[45vw] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel"
+  style={panelWidth("details")}
+>
+  <ResizeHandle id="details" edge="left" label="details panel" min={288} keep={320} />
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
     <span class="font-mono text-[11px] tracking-wide text-app-muted">STASH · {stash.ref}</span>
     <button class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text" title="Close" onclick={onClose}>

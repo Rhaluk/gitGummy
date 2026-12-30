@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelWidth, paneShare } from "../panelSize.svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { GitService } from "../../../bindings/gitgummy";
   import type { ConflictFile, ConflictFileDetail, ConflictState } from "../../../bindings/gitgummy/internal/git/models";
@@ -697,7 +699,11 @@
 
   <div class="flex min-h-0 flex-1">
     <!-- Left: file list -->
-    <div class="flex w-72 shrink-0 flex-col border-r border-app-border bg-app-panel">
+    <div
+      class="relative flex w-72 max-w-1/2 shrink-0 flex-col border-r border-app-border bg-app-panel"
+      style={panelWidth("conflict-files")}
+    >
+      <ResizeHandle id="conflict-files" edge="right" label="file list" min={160} keep={320} />
       <div class="min-h-0 flex-1 overflow-y-auto pb-1">
         <div class="flex h-7 items-center px-3">
           <span class="text-[11px] font-medium tracking-wide text-app-muted uppercase">
@@ -1039,9 +1045,10 @@
             </div>
 
             <!-- Side-by-Side Local (Ours) vs Incoming (Theirs) -->
-            <div class="grid min-h-0 flex-[3] grid-cols-2 divide-x divide-app-border border-b border-app-border">
+            <div class="flex min-h-0 border-b border-app-border" style={paneShare("conflict-result", 0.4, true)}>
               <!-- Left Pane: Local (Ours) -->
-              <div class="flex min-h-0 min-w-0 flex-col">
+              <div class="relative flex min-h-0 min-w-0 flex-col border-r border-app-border" style={paneShare("conflict-local", 0.5)}>
+                <ResizeHandle id="conflict-local" edge="right" label="local pane" min={160} keep={160} share />
                 <div class="flex h-7 shrink-0 items-center justify-between border-b border-app-border bg-sky-400/8 px-3 text-[11px]">
                   <span class="truncate font-medium text-sky-300">
                     Local (Ours) — {conflictState?.oursLabel ?? "HEAD"}
@@ -1178,7 +1185,7 @@
               </div>
 
               <!-- Right Pane: Incoming (Theirs) -->
-              <div class="flex min-h-0 min-w-0 flex-col">
+              <div class="flex min-h-0 min-w-0 flex-col" style={paneShare("conflict-local", 0.5, true)}>
                 <div class="flex h-7 shrink-0 items-center justify-between border-b border-app-border bg-purple-400/8 px-3 text-[11px]">
                   <span class="truncate font-medium text-purple-300">
                     Incoming (Theirs) — {conflictState?.theirsLabel ?? "Remote"}
@@ -1315,7 +1322,8 @@
             </div>
 
             <!-- Bottom: Live Editable Result -->
-            <div class="flex min-h-0 flex-[2] flex-col bg-app-bg">
+            <div class="relative flex min-h-0 flex-col bg-app-bg" style={paneShare("conflict-result", 0.4)}>
+              <ResizeHandle id="conflict-result" edge="top" label="result" min={120} keep={100} share />
               <div class="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-app-border bg-app-panel px-3 text-[11px]">
                 <div class="flex items-center gap-2">
                   <span class="font-medium text-app-text">Result (Editable Output)</span>

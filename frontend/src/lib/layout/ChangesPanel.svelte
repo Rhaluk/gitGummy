@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelWidth } from "../panelSize.svelte";
   import { untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
@@ -272,7 +274,11 @@
   }}
 />
 
-<aside class="flex w-[min(28rem,34vw)] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel">
+<aside
+  class="relative flex w-[min(28rem,34vw)] max-w-[45vw] min-w-72 shrink-0 flex-col border-l border-app-border bg-app-panel"
+  style={panelWidth("details")}
+>
+  <ResizeHandle id="details" edge="left" label="details panel" min={288} keep={320} />
   <div class="flex h-8 shrink-0 items-center justify-between border-b border-app-border px-3">
     <span class="font-mono text-[11px] tracking-wide text-app-muted">
       CHANGES{work?.total ? ` · ${work.total}` : ""}

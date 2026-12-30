@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelWidth } from "../panelSize.svelte";
   import type { Component, Snippet } from "svelte";
   import type { Ref, Remote, RepoConfigFile, StashEntry, Worktree } from "../../../bindings/gitgummy/internal/git/models";
   import { folderName, relativeTime } from "../format";
@@ -392,7 +394,11 @@
   {/each}
 {/snippet}
 
-<aside class="flex w-64 shrink-0 flex-col border-r border-app-border bg-app-panel">
+<aside
+  class="relative flex w-64 max-w-[45vw] shrink-0 flex-col border-r border-app-border bg-app-panel"
+  style={panelWidth("sidebar")}
+>
+  <ResizeHandle id="sidebar" edge="right" label="sidebar" min={180} keep={320} />
   <div class="p-2">
     <label class="flex items-center gap-2 rounded-md border border-app-border bg-app-bg px-2 py-1 text-sm text-app-muted focus-within:border-app-accent">
       <input

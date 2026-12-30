@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelWidth } from "../panelSize.svelte";
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitHubService } from "../../../bindings/gitgummy";
@@ -463,7 +465,11 @@
     </div>
   {:else}
     <!-- Left Column: Existing Releases List -->
-    <aside class="flex w-72 shrink-0 flex-col border-r border-app-border bg-app-panel">
+    <aside
+      class="relative flex w-72 max-w-1/2 shrink-0 flex-col border-r border-app-border bg-app-panel"
+      style={panelWidth("releases")}
+    >
+      <ResizeHandle id="releases" edge="right" label="release list" keep={320} />
       <div class="flex items-center justify-between gap-2 border-b border-app-border px-3 py-2.5">
         <div class="min-w-0">
           <div class="text-[10px] font-semibold tracking-wider text-app-muted uppercase">GitHub Releases</div>

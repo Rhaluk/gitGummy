@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelSize } from "../panelSize.svelte";
   import { onMount, untrack } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type {
@@ -1326,9 +1328,13 @@
         {/if}
 
         <div
-          class="grid min-h-0 flex-1 grid-cols-1 gap-3 @4xl:grid-cols-[minmax(17rem,21rem)_minmax(0,1fr)] @4xl:grid-rows-[minmax(0,1fr)]"
+          class="grid min-h-0 flex-1 grid-cols-1 gap-3 @4xl:grid-cols-[var(--patterns,minmax(17rem,21rem))_minmax(0,1fr)] @4xl:grid-rows-[minmax(0,1fr)]"
+          style:--patterns={panelSize("lfs-patterns")}
         >
           <!-- Left column: patterns + storage -->
+          <div class="relative flex min-h-0 min-w-0 flex-col">
+          <!-- Stacked in a narrow pane, where there is no width to share. -->
+          <ResizeHandle id="lfs-patterns" edge="right" label="patterns" min={240} keep={320} class="hidden @4xl:block" />
           <div class="flex min-h-0 flex-col gap-3 @4xl:overflow-y-auto @4xl:pr-0.5">
             <!-- Tracked Patterns -->
             <section class="shrink-0 rounded-lg border border-app-border bg-app-panel">
@@ -1771,6 +1777,7 @@
                 {/if}
               </div>
             </section>
+          </div>
           </div>
 
           <!-- Right column: tracked files -->
