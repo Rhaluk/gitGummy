@@ -68,7 +68,7 @@ type Palette = {
 
 type Hues = Record<"green" | "yellow" | "blue" | "red" | "purple" | "orange" | "cyan", string> & {
   /** Eighth graph lane, for palettes whose accent repeats another hue. */
-  pink?: string;
+  extra?: string;
 };
 
 // Material Theme shares one set of hues across its dark themes and one across
@@ -149,7 +149,7 @@ function fromPalette(
       "--color-purple-400": h.purple,
     },
     lanes: [
-      hues.blue, hues.red, hues.green, hues.yellow, hues.purple, hues.cyan, hues.orange, hues.pink ?? p.accent, p.text,
+      hues.blue, hues.red, hues.green, hues.yellow, hues.purple, hues.cyan, hues.orange, hues.extra ?? p.accent, p.text,
     ].map((c) => legible(c, [p.background], 3, ink)),
     terminal: {
       background: p.background,
@@ -220,7 +220,7 @@ export const THEMES: Theme[] = [
     background: "#303446", secondBackground: "#292c3c", contrast: "#232634", border: "#414559", highlight: "#414559",
     buttons: "#414559", foreground: "#c6d0f5", text: "#a5adce", accent: "#ca9ee6", links: "#8caaee",
   }, {
-    green: "#a6d189", yellow: "#e5c890", blue: "#8caaee", red: "#e78284", purple: "#ca9ee6", orange: "#ef9f76", cyan: "#99d1db", pink: "#f4b8e4",
+    green: "#a6d189", yellow: "#e5c890", blue: "#8caaee", red: "#e78284", purple: "#ca9ee6", orange: "#ef9f76", cyan: "#99d1db", extra: "#f4b8e4",
   }),
   fromPalette("deep-ocean", "Deep Ocean", "dark", {
     background: "#0f111a", secondBackground: "#181a1f", contrast: "#090b10", border: "#0f111a", highlight: "#1f2233",
@@ -233,6 +233,13 @@ export const THEMES: Theme[] = [
   fromPalette("space", "Space", "dark", {
     background: "#1b2240", secondBackground: "#292f4d", contrast: "#060f2f", border: "#313852", highlight: "#383f56",
     buttons: "#313852", foreground: "#efeff1", text: "#959daa", accent: "#ad9bf6", links: "#80cbc4",
+  }),
+  // https://github.com/folke/tokyonight.nvim (night)
+  fromPalette("tokyo-night", "Tokyo Night", "dark", {
+    background: "#1a1b26", secondBackground: "#16161e", contrast: "#0c0e14", border: "#292e42", highlight: "#292e42",
+    buttons: "#292e42", foreground: "#c0caf5", text: "#737aa2", accent: "#7aa2f7", links: "#7dcfff",
+  }, {
+    green: "#9ece6a", yellow: "#e0af68", blue: "#7aa2f7", red: "#f7768e", purple: "#bb9af7", orange: "#ff9e64", cyan: "#7dcfff", extra: "#1abc9c",
   }),
   GITGUMMY_LIGHT,
   fromPalette("lighter", "Lighter", "light", {
