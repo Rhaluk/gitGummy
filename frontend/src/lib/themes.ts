@@ -149,7 +149,7 @@ function fromPalette(
       "--color-purple-400": h.purple,
     },
     lanes: [
-      hues.blue, hues.red, hues.green, hues.yellow, hues.purple, hues.cyan, hues.orange, hues.extra ?? p.accent, p.text,
+      hues.cyan, hues.blue, hues.purple, hues.green, hues.orange, hues.red, hues.yellow, hues.extra ?? p.accent, p.text,
     ].map((c) => legible(c, [p.background], 3, ink)),
     terminal: {
       background: p.background,
@@ -185,7 +185,7 @@ const GITGUMMY_DARK: Theme = {
   label: "GitGummy Dark",
   mode: "dark",
   vars: {},
-  lanes: ["#58a6ff", "#f47067", "#57d364", "#e3b341", "#bc8cff", "#39c5cf", "#ff9e64", "#f778ba", "#8b949e"],
+  lanes: ["#39c5cf", "#58a6ff", "#bc8cff", "#57d364", "#ff9e64", "#f778ba", "#e3b341", "#f47067", "#8b949e"],
   terminal: { background: "#000000", foreground: "#f0f6fc", cursor: "#5fed83", selectionBackground: "#23863655" },
   preview: { bg: "#000000", panel: "#0f1511", accent: "#5fed83", text: "#f0f6fc" },
 };
@@ -195,7 +195,7 @@ const GITGUMMY_LIGHT: Theme = {
   label: "GitGummy Light",
   mode: "light",
   vars: {},
-  lanes: ["#0969da", "#cf222e", "#1a7f37", "#9a6700", "#8250df", "#1b7c83", "#bc4c00", "#bf3989", "#6e7781"],
+  lanes: ["#1b7c83", "#0969da", "#8250df", "#1a7f37", "#bc4c00", "#bf3989", "#9a6700", "#cf222e", "#6e7781"],
   // xterm's default ANSI colours are unreadable on white.
   terminal: {
     background: "#ffffff", foreground: "#1f2328", cursor: "#08872b", cursorAccent: "#ffffff", selectionBackground: "#08872b33",

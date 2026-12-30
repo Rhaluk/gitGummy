@@ -34,25 +34,39 @@
 
   onMount(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
 
     const anim = lottie.loadAnimation({
       container: stage,
       renderer: "svg",
       loop: false,
-      autoplay: !reduced,
+      autoplay: false,
       animationData: splashForTheme(),
     });
+
+    const startPlayback = () => {
+      if (started) return;
+      started = true;
+      anim.play();
+    };
 
     if (reduced) {
       anim.goToAndStop(splash.op - 1, true);
       timer = setTimeout(dismiss, REDUCED_MOTION_MS);
     } else {
+      anim.goToAndStop(0, true);
       anim.addEventListener("complete", () => {
         timer = setTimeout(dismiss, HOLD_MS);
       });
+      if ((window as unknown as { __gitgummyWindowShown?: boolean }).__gitgummyWindowShown) {
+        startPlayback();
+      } else {
+        window.addEventListener("gitgummy:window-shown", startPlayback, { once: true });
+      }
     }
 
     return () => {
+      window.removeEventListener("gitgummy:window-shown", startPlayback);
       clearTimeout(timer);
       anim.destroy();
     };

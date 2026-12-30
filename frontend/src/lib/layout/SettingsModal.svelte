@@ -420,9 +420,9 @@
               <h3 class="text-sm font-semibold text-app-text">Commit Graph</h3>
               <label class="mt-3 flex cursor-pointer items-start justify-between gap-4 rounded-md border border-app-border bg-app-bg/50 px-3 py-2.5">
                 <div>
-                  <div class="text-xs font-medium text-app-text">Show GitHub author avatars on graph</div>
+                  <div class="text-xs font-medium text-app-text">Show author avatars on commit graph</div>
                   <div class="mt-0.5 text-[11px] text-app-muted">
-                    Display circular GitHub profile photos inside commit nodes when signed in.
+                    Display circular GitHub profile photos (or deterministic author identicons when offline) inside regular commit nodes.
                   </div>
                 </div>
                 <input

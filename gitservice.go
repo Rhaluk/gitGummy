@@ -45,6 +45,11 @@ func (s *GitService) GetCommitMessage(repoPath, hash string) (string, error) {
 	return git.GetCommitMessage(repoPath, hash)
 }
 
+// GetCommitBodyPreviews returns the first body preview line for a batch of commit hashes.
+func (s *GitService) GetCommitBodyPreviews(repoPath string, hashes []string) (map[string]string, error) {
+	return git.GetCommitBodyPreviews(repoPath, hashes)
+}
+
 // GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
 func (s *GitService) GetWorkingStatus(repoPath string) (git.WorkingStatus, error) {
 	return git.GetWorkingStatus(repoPath)

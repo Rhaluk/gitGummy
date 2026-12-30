@@ -1414,6 +1414,7 @@
     {#key repoPath}
     <CommitList
       bind:this={commitList}
+      {repoPath}
       {commits}
       {refsByHash}
       head={refsInfo?.head ?? ""}
@@ -1433,9 +1434,9 @@
         selectedStash = "";
         selectedHash = hash;
       }}
-      showAvatars={!!githubStatus?.signedIn && settings.showGraphAvatars}
+      showAvatars={settings.showGraphAvatars}
       avatars={authorAvatars}
-      onNeedAvatars={requestCommitAvatars}
+      onNeedAvatars={githubStatus?.signedIn ? requestCommitAvatars : undefined}
     />
     {/key}
       </div>

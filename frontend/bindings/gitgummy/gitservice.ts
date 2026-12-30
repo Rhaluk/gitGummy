@@ -80,6 +80,13 @@ export function FetchRemote(repoPath: string, name: string): $CancellablePromise
 }
 
 /**
+ * GetCommitBodyPreviews returns the first body preview line for a batch of commit hashes.
+ */
+export function GetCommitBodyPreviews(repoPath: string, hashes: string[] | null): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(3779063847, repoPath, hashes);
+}
+
+/**
  * GetCommitFileDiff returns the diff of one file in the commit hash.
  */
 export function GetCommitFileDiff(repoPath: string, hash: string, file: string): $CancellablePromise<string> {
