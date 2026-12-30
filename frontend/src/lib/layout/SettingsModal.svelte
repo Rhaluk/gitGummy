@@ -1,7 +1,5 @@
 <script lang="ts">
-  import IconMonitor from "~icons/lucide/monitor";
-  import IconSun from "~icons/lucide/sun";
-  import IconMoon from "~icons/lucide/moon";
+  import ThemePicker from "./ThemePicker.svelte";
   import { onMount, type Component } from "svelte";
   import { GitService } from "../../../bindings/gitgummy";
   import type { AccountStatus } from "../../../bindings/gitgummy/internal/github/models";
@@ -347,12 +345,6 @@
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
   });
-
-  const THEMES = [
-    { id: "system", label: "System", icon: IconMonitor },
-    { id: "light", label: "Light", icon: IconSun },
-    { id: "dark", label: "Dark", icon: IconMoon },
-  ] as const;
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -419,20 +411,8 @@
               <h3 class="text-sm font-semibold text-app-text">Theme</h3>
               <p class="mt-0.5 text-xs text-app-muted">System follows your OS light or dark setting.</p>
 
-              <div class="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Theme">
-                {#each THEMES as t (t.id)}
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={settings.theme === t.id}
-                    class="flex items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-xs font-medium {settings.theme === t.id
-                      ? 'border-app-accent bg-app-accent-wash text-app-accent'
-                      : 'border-app-border text-app-text hover:bg-app-hover'}"
-                    onclick={() => update({ theme: t.id })}
-                  >
-                    <t.icon class="size-4" />{t.label}
-                  </button>
-                {/each}
+              <div class="mt-3">
+                <ThemePicker value={settings.theme} columns={3} onSelect={(theme) => update({ theme })} />
               </div>
             </div>
 
@@ -835,7 +815,7 @@
                 </div>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-40"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-app-on-primary hover:brightness-110 disabled:opacity-40"
                   disabled={!installed || lfsSaving || lfsLoading}
                   onclick={() => void saveLfsConfig()}
                 >
@@ -951,7 +931,7 @@
                     </button>
                     <button
                       type="submit"
-                      class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+                      class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-app-on-primary hover:brightness-110"
                     >
                       <IconCheck class="size-3.5" />
                       <span>{editingPresetId ? "Save Preset" : "Create Preset"}</span>
@@ -1069,7 +1049,7 @@
                 </div>
                 <button
                   type="button"
-                  class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+                  class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-app-on-primary hover:brightness-110"
                   onclick={() => {
                     onClose();
                     onOpenGitHubAuth();
@@ -1165,7 +1145,7 @@
       </button>
       <button
         type="button"
-        class="rounded-md bg-app-primary px-4 py-1.5 text-xs font-medium text-white hover:brightness-110"
+        class="rounded-md bg-app-primary px-4 py-1.5 text-xs font-medium text-app-on-primary hover:brightness-110"
         onclick={onClose}
       >
         Done

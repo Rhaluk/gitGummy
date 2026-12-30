@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setTheme, theme } from "./lib/theme.svelte";
+  import { setTheme } from "./lib/theme.svelte";
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitHubService, GitService } from "../bindings/gitgummy";
@@ -1189,7 +1189,8 @@
     onSignOutAllGitHub={() => void signOutAllGitHub()}
     onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
     onOpenSettings={() => openSettings("appearance")}
-    onToggleTheme={() => (settings = { ...settings, theme: theme.resolved === "dark" ? "light" : "dark" })}
+    themeChoice={settings.theme}
+    onSelectTheme={(theme) => (settings = { ...settings, theme })}
     settingsShortcut={formatShortcut(settings.shortcuts.openSettings, isMac)}
     onRefreshNotifications={() => void refreshGitHubNotifications(true)}
     onOpenGitHubNotification={(item) => void openGitHubNotification(item)}

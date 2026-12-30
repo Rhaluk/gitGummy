@@ -279,7 +279,7 @@
           </label>
           <button
             type="submit"
-            class="w-full rounded-md bg-app-primary px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+            class="w-full rounded-md bg-app-primary px-3 py-1.5 text-sm font-medium text-app-on-primary hover:brightness-110 disabled:opacity-50"
             disabled={!branchName.trim() || syncing}
           >
             Create branch

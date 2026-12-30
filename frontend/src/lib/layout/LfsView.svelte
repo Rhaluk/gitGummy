@@ -1020,7 +1020,7 @@
         {#if !lfsState.hooksInitialized}
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-2.5 py-1.5 text-xs font-medium text-app-on-primary transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
             disabled={globallyBusy}
             title="Install Git LFS hooks in this repository (git lfs install --local)"
             onclick={() => void initializeLfs()}
@@ -1196,7 +1196,7 @@
           </p>
           <button
             type="button"
-            class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-app-on-primary transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={loading}
             title="Retry loading the Git LFS state for this repository"
             onclick={() => void loadAll(repoPath)}
@@ -1400,7 +1400,7 @@
                   />
                   <button
                     type="submit"
-                    class="inline-flex shrink-0 items-center gap-1 rounded-md bg-app-primary px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-md bg-app-primary px-2.5 py-1.5 text-xs font-medium text-app-on-primary transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                     disabled={!installed || globallyBusy || !newPattern.trim()}
                     title="Add this pattern to .gitattributes (Enter)"
                   >

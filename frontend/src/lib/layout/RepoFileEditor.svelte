@@ -898,7 +898,7 @@
       <button
         type="button"
         disabled={saving || loading || (!dirty && fileExists)}
-        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-app-primary px-3 py-1 font-medium text-white hover:brightness-110 disabled:opacity-40"
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-app-primary px-3 py-1 font-medium text-app-on-primary hover:brightness-110 disabled:opacity-40"
         use:tooltip={{ label: "Save file", shortcut: saveShortcut }}
         onclick={save}
       >

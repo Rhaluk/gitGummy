@@ -1,5 +1,5 @@
 import { normalizeCustomPresets, type LfsPreset } from "./lfsPresets";
-import type { ThemeChoice } from "./theme.svelte";
+import { isThemeChoice, type ThemeChoice } from "./themes";
 
 export type ShortcutId =
   | "search"
@@ -137,7 +137,7 @@ export function loadSettings(): AppSettings {
     }
 
     return {
-      theme: parsed.theme === "light" || parsed.theme === "dark" ? parsed.theme : DEFAULT_SETTINGS.theme,
+      theme: isThemeChoice(parsed.theme) ? parsed.theme : DEFAULT_SETTINGS.theme,
       showGraphAvatars:
         typeof parsed.showGraphAvatars === "boolean" ? parsed.showGraphAvatars : DEFAULT_SETTINGS.showGraphAvatars,
       terminalFontSize: fontSize,

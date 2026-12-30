@@ -194,7 +194,7 @@
         </p>
         <button
           type="button"
-          class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-white hover:brightness-110"
+          class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-app-on-primary hover:brightness-110"
           onclick={onSignInGitHub}
         >
           <IconGitHub class="size-3.5" />

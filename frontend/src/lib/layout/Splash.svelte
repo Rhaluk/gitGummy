@@ -3,10 +3,30 @@
   import { fade } from "svelte/transition";
   import lottie from "lottie-web/build/player/lottie_light";
   import splash from "../../assets/images/gitgummy-splash.json";
+  import { theme } from "../theme.svelte";
 
   const HOLD_MS = 350;
   const REDUCED_MOTION_MS = 900;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /**
+   * A copy to hand to lottie-web, which mutates its input. "Git" is drawn in
+   * near-white, so light themes repaint those letters dark.
+   */
+  function splashForTheme() {
+    const data = structuredClone(splash);
+    if (theme.current.mode === "dark") return data;
+    const repaint = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      const shape = node as { ty?: unknown; c?: { k: number[] } };
+      if ((shape.ty === "fl" || shape.ty === "st") && shape.c) shape.c.k = [0.122, 0.137, 0.157, 1];
+      Object.values(node).forEach(repaint);
+    };
+    for (const layer of data.layers) {
+      if (["w-G1", "w-i", "w-t"].includes(layer.nm)) repaint(layer.shapes);
+    }
+    return data;
+  }
 
   let stage = $state<HTMLDivElement>()!;
   let visible = $state(true);
@@ -20,8 +40,7 @@
       renderer: "svg",
       loop: false,
       autoplay: !reduced,
-      // lottie-web mutates its input, so hand it a copy.
-      animationData: structuredClone(splash),
+      animationData: splashForTheme(),
     });
 
     if (reduced) {

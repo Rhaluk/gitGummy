@@ -21,17 +21,6 @@
     fontSize?: number;
   } = $props();
 
-  // xterm paints a canvas, so it cannot use CSS variables. The light theme also
-  // needs its own ANSI colours: the defaults are unreadable on white.
-  const TERMINAL_THEMES = {
-    dark: { background: "#000000", foreground: "#f0f6fc", cursor: "#5fed83", selectionBackground: "#23863655" },
-    light: {
-      background: "#ffffff", foreground: "#1f2328", cursor: "#08872b", cursorAccent: "#ffffff", selectionBackground: "#08872b33",
-      black: "#1f2328", red: "#cf222e", green: "#116329", yellow: "#7d4e00", blue: "#0969da", magenta: "#8250df", cyan: "#1b7c83", white: "#6e7781",
-      brightBlack: "#57606a", brightRed: "#a40e26", brightGreen: "#1a7f37", brightYellow: "#633c01", brightBlue: "#218bff", brightMagenta: "#a475f9", brightCyan: "#3192aa", brightWhite: "#8c959f",
-    },
-  };
-
   let host: HTMLDivElement;
   let term: Terminal | undefined;
   let fit: FitAddon | undefined;
@@ -43,7 +32,7 @@
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: 5000,
-      theme: TERMINAL_THEMES[theme.resolved],
+      theme: theme.current.terminal,
     });
     const f = new FitAddon();
     t.loadAddon(f);
@@ -108,7 +97,7 @@
   });
 
   $effect(() => {
-    const colors = TERMINAL_THEMES[theme.resolved];
+    const colors = theme.current.terminal;
     if (term) term.options.theme = colors;
   });
 

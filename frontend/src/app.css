@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 /*
- * Colour tokens follow DESIGN-github.md: hairline-separated surfaces, one green
- * for primary actions, blue only for links. Dark is the default; light
- * overrides the same variables, so components never branch on the theme.
- * "accent" is green used as text or border, "primary" is green used as a fill
- * behind white labels.
+ * Base colours: GitGummy's own dark theme, and its light one below. Every other
+ * theme lives in lib/themes.ts and overrides these variables on the root
+ * element, so components never branch on the theme.
+ * "accent" is for text and borders; "primary" is the same hue as a fill, with
+ * "on-primary" for labels on it.
  */
 @theme {
   --color-app-bg: #000000;
@@ -20,6 +20,7 @@
   --color-app-accent: #5fed83;
   --color-app-accent-wash: #0d3024;
   --color-app-primary: #08872b;
+  --color-app-on-primary: #ffffff;
   --color-app-link: #a2daff;
 
   --font-sans: "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;

@@ -252,7 +252,7 @@
     <div class="flex gap-1.5">
       <button
         type="submit"
-        class="flex-1 rounded-md bg-app-primary px-2 py-1 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
+        class="flex-1 rounded-md bg-app-primary px-2 py-1 text-xs font-medium text-app-on-primary hover:brightness-110 disabled:opacity-50"
         disabled={busy || !formName.trim() || (form === "remote" && !formValue.trim())}
       >
         {submitLabel}

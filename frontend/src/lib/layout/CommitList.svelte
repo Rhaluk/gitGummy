@@ -1,5 +1,6 @@
 <script lang="ts">
   import { theme } from "../theme.svelte";
+  import { inkOn } from "../themes";
   import type { Ref, WorkingStatus } from "../../../bindings/gitgummy/internal/git/models";
   import { authorAvatarKey, layoutGraph, WIP_COLOR, type GraphCommit } from "../graph";
   import { relativeTime } from "../format";
@@ -57,11 +58,7 @@
   const laneW = $derived(showAvatars ? 22 : 16);
   const padX = 10;
   let brokenAvatars = $state<Record<string, boolean>>({});
-  const PALETTES = {
-    dark: ["#58a6ff", "#f47067", "#57d364", "#e3b341", "#bc8cff", "#39c5cf", "#ff9e64", "#f778ba", "#8b949e"],
-    light: ["#0969da", "#cf222e", "#1a7f37", "#9a6700", "#8250df", "#1b7c83", "#bc4c00", "#bf3989", "#6e7781"],
-  };
-  const PALETTE = $derived(PALETTES[theme.resolved]);
+  const PALETTE = $derived(theme.current.lanes);
 
   const WIP = "wip";
   const hasWork = $derived((work?.total ?? 0) > 0);
@@ -382,7 +379,7 @@
     <div class="flex flex-1 flex-col items-center justify-center gap-3 text-app-muted">
       <IconFolderOpen class="size-10" />
       <p class="text-sm">Open a Git repository to get started</p>
-      <button class="rounded-md bg-app-primary px-4 py-1.5 text-sm font-medium text-white hover:brightness-110" onclick={onOpen}>
+      <button class="rounded-md bg-app-primary px-4 py-1.5 text-sm font-medium text-app-on-primary hover:brightness-110" onclick={onOpen}>
         Open Repository
       </button>
     </div>
@@ -504,8 +501,8 @@
                       {#each badgeInfo.shown as b (b.key)}
                         {#if b.kind === "head-branch"}
                           <span
-                            class="inline-flex max-w-44 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-white"
-                            style="background: {color}dd"
+                            class="inline-flex max-w-44 items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium"
+                            style="background: {color}; color: {inkOn(color)}"
                             title={b.tooltip}
                           >
                             <IconCheck class="size-3 shrink-0" />

@@ -180,9 +180,9 @@
 
         <div class="flex gap-2">
           <button
-            class="flex-1 rounded px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100 {confirming
-              ? 'bg-amber-600'
-              : 'bg-app-primary'}"
+            class="flex-1 rounded px-3 py-1.5 text-sm font-medium hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100 {confirming
+              ? 'bg-amber-600 text-white'
+              : 'bg-app-primary text-app-on-primary'}"
             disabled={!subject.trim() || !dirty || saving || (info !== null && !info.canReword)}
             onclick={save}
           >

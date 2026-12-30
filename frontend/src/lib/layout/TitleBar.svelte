@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { theme } from "../theme.svelte";
-  import IconSun from "~icons/lucide/sun";
-  import IconMoon from "~icons/lucide/moon";
+  import type { ThemeChoice } from "../themes";
+  import ThemePicker from "./ThemePicker.svelte";
+  import IconPalette from "~icons/lucide/palette";
   import { flip } from "svelte/animate";
   import { tick } from "svelte";
   import { folderName } from "../format";
@@ -50,7 +50,8 @@
     onSignOutAllGitHub = () => {},
     onOpenGitHubProfile,
     onOpenSettings = () => {},
-    onToggleTheme = () => {},
+    themeChoice = "system",
+    onSelectTheme = () => {},
     settingsShortcut = "",
     onRefreshNotifications = () => {},
     onOpenGitHubNotification = () => {},
@@ -85,7 +86,8 @@
     onSignOutAllGitHub?: () => void;
     onOpenGitHubProfile: (login: string) => void;
     onOpenSettings?: () => void;
-    onToggleTheme?: () => void;
+    themeChoice?: ThemeChoice;
+    onSelectTheme?: (choice: ThemeChoice) => void;
     settingsShortcut?: string;
     onRefreshNotifications?: () => void;
     onOpenGitHubNotification?: (item: GitHubNotification) => void;
@@ -189,6 +191,8 @@
   let menuContainer: HTMLDivElement | undefined = $state();
   let accountOpen = $state(false);
   let accountContainer: HTMLDivElement | undefined = $state();
+  let themeOpen = $state(false);
+  let themeContainer: HTMLDivElement | undefined = $state();
   let notifContainer: HTMLDivElement | undefined = $state();
 
   const unreadCount = $derived(
@@ -205,6 +209,7 @@
     if (accountOpen && accountContainer && !accountContainer.contains(e.target as Node)) {
       accountOpen = false;
     }
+    if (themeOpen && themeContainer && !themeContainer.contains(e.target as Node)) themeOpen = false;
     if (notificationsOpen && notifContainer && !notifContainer.contains(e.target as Node)) {
       notificationsOpen = false;
     }
@@ -215,6 +220,7 @@
     menuOpen = false;
     listOpen = false;
     accountOpen = false;
+    themeOpen = false;
     notificationsOpen = false;
   }
 
@@ -389,9 +395,9 @@
         <IconBell class="size-4" />
         {#if unreadCount > 0}
           <span
-            class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-sans text-[9px] leading-none font-bold text-white shadow {hasUnreadError
-              ? 'bg-red-500'
-              : 'bg-app-primary'}"
+            class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-sans text-[9px] leading-none font-bold shadow {hasUnreadError
+              ? 'bg-red-500 text-white'
+              : 'bg-app-primary text-app-on-primary'}"
           >
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
@@ -423,14 +429,25 @@
       {/if}
     </div>
 
-    <button
-      type="button"
-      class="rounded-md p-1.5 hover:bg-app-hover hover:text-app-text"
-      use:tooltip={{ label: theme.resolved === "dark" ? "Switch to light theme" : "Switch to dark theme" }}
-      onclick={onToggleTheme}
-    >
-      {#if theme.resolved === "dark"}<IconSun class="size-4" />{:else}<IconMoon class="size-4" />{/if}
-    </button>
+    <div class="relative" bind:this={themeContainer}>
+      <button
+        type="button"
+        class="rounded-md p-1.5 hover:bg-app-hover hover:text-app-text {themeOpen ? 'bg-app-hover text-app-text' : ''}"
+        use:tooltip={{ label: "Theme" }}
+        aria-label="Theme"
+        aria-haspopup="dialog"
+        aria-expanded={themeOpen}
+        onclick={() => (themeOpen = !themeOpen)}
+      >
+        <IconPalette class="size-4" />
+      </button>
+      {#if themeOpen}
+        <!-- Stays open after a choice, so themes can be tried one after another. -->
+        <div class="absolute top-full right-0 z-50 mt-1 max-h-[80vh] w-56 overflow-y-auto rounded-lg border border-app-border bg-app-panel p-1.5 shadow-xl">
+          <ThemePicker value={themeChoice} onSelect={onSelectTheme} />
+        </div>
+      {/if}
+    </div>
 
     <button
       type="button"

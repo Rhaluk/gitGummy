@@ -244,7 +244,7 @@
             </p>
             <button
               type="button"
-              class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-white hover:brightness-110"
+              class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-app-on-primary hover:brightness-110"
               onclick={() => void GitHubService.OpenGitHubURL(webAuthUrl)}
             >
               <span>Re-open GitHub Authorization Page</span>
@@ -284,7 +284,7 @@
 
             <button
               type="button"
-              class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-white hover:brightness-110"
+              class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-app-on-primary hover:brightness-110"
               onclick={() => void GitHubService.OpenGitHubURL(challenge!.verificationUri)}
             >
               <span>Open {challenge.verificationUri.replace("https://", "")}</span>
@@ -345,7 +345,7 @@
             <button
               type="submit"
               disabled={busy || !clientId.trim()}
-              class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-app-on-primary hover:brightness-110 disabled:opacity-50"
             >
               <IconGitHub class="size-4" />
               <span>
@@ -392,7 +392,7 @@
           <button
             type="submit"
             disabled={busy || !token.trim()}
-            class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50"
+            class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-app-on-primary hover:brightness-110 disabled:opacity-50"
           >
             <IconKey class="size-4" />
             <span>{busy ? "Verifying..." : "Sign in with Token"}</span>

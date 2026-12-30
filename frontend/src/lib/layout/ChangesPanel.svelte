@@ -352,7 +352,7 @@
       <div class="relative flex" bind:this={modeGroupEl}>
         <button
           type="submit"
-          class="flex-1 rounded-l bg-app-primary px-3 py-1.5 text-sm font-medium text-white hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
+          class="flex-1 rounded-l bg-app-primary px-3 py-1.5 text-sm font-medium text-app-on-primary hover:brightness-110 disabled:opacity-50 disabled:hover:brightness-100"
           disabled={!summary.trim() || committing}
           title={modes.find((m) => m.id === mode)?.hint}
         >
@@ -360,7 +360,7 @@
         </button>
         <button
           type="button"
-          class="rounded-r border-l border-white/25 bg-app-primary px-2 text-white hover:brightness-110 disabled:opacity-50"
+          class="rounded-r border-l border-app-on-primary/25 bg-app-primary px-2 text-app-on-primary hover:brightness-110 disabled:opacity-50"
           disabled={committing}
           title="Choose commit action"
           aria-haspopup="menu"
