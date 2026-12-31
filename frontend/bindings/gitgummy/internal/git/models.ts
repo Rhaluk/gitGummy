@@ -12,6 +12,13 @@ export interface CommitFile {
      */
     "status": string;
     "oldPath": string;
+
+    /**
+     * Added and Deleted count changed lines. Binary files have no line counts.
+     */
+    "added": number;
+    "deleted": number;
+    "binary": boolean;
 }
 
 /**

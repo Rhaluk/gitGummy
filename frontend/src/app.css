@@ -23,6 +23,26 @@
   --color-app-on-primary: #ffffff;
   --color-app-link: #a2daff;
 
+  /* Diff reader: semantic inks and row washes, overridden by every theme. */
+  --color-diff-add-bg: #071e15;
+  --color-diff-del-bg: #231010;
+  --color-diff-hunk-bg: #0e0f0f;
+  --color-diff-add-ink: #34d399;
+  --color-diff-del-ink: #f87171;
+  --color-diff-hunk-ink: #a4aea6;
+  --color-diff-lineno-ink: #a4aea6;
+
+  /* Semantic status colours for callouts, badges and switches. */
+  --color-app-success: #34d399;
+  --color-app-success-wash: #0b261d;
+  --color-app-success-border: #1e7a55;
+  --color-app-warning: #fbbf24;
+  --color-app-warning-wash: #2a1e08;
+  --color-app-warning-border: #8a6418;
+  --color-app-danger: #f87171;
+  --color-app-danger-wash: #2a1212;
+  --color-app-danger-border: #a84343;
+
   --font-sans: "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Mona Sans Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
@@ -45,10 +65,28 @@
   --color-app-control: #f0f0f0;
   --color-app-text: #1f2328;
   --color-app-muted: #58635b;
-  --color-app-accent: #08872b;
+  --color-app-accent: #067a27;
   --color-app-accent-wash: #ebf9f4;
   --color-app-primary: #08872b;
   --color-app-link: #0055d5;
+
+  --color-diff-add-bg: #e1f1e6;
+  --color-diff-del-bg: #f9e5e6;
+  --color-diff-hunk-bg: #f2f2f2;
+  --color-diff-add-ink: #077a27;
+  --color-diff-del-ink: #c9252c;
+  --color-diff-hunk-ink: #58635b;
+  --color-diff-lineno-ink: #58635b;
+
+  --color-app-success: #077a27;
+  --color-app-success-wash: #e8f6ec;
+  --color-app-success-border: #5e9e73;
+  --color-app-warning: #855100;
+  --color-app-warning-wash: #fdf3dc;
+  --color-app-warning-border: #b98828;
+  --color-app-danger: #b3161d;
+  --color-app-danger-wash: #fdecec;
+  --color-app-danger-border: #d17478;
 
   --shadow-xl: 0 8px 24px rgb(31 35 40 / 0.14);
 

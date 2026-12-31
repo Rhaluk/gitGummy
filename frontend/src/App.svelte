@@ -32,13 +32,18 @@
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
   import CommitPanel from "./lib/layout/CommitPanel.svelte";
-  import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
+  import DiffTabView, {
+    diffKey,
+    diffSourceShortLabel,
+    diffSourceStatus,
+    type DiffSource,
+  } from "./lib/layout/DiffTabView.svelte";
   import RepoFileEditor from "./lib/layout/RepoFileEditor.svelte";
   import ReleasesView from "./lib/layout/ReleasesView.svelte";
   import LfsView from "./lib/layout/LfsView.svelte";
   import StashPanel from "./lib/layout/StashPanel.svelte";
   import MergeConflictsView from "./lib/layout/MergeConflictsView.svelte";
-  import IconX from "~icons/lucide/x";
+  import WorkspaceTabs, { type WorkspaceTab } from "./lib/layout/WorkspaceTabs.svelte";
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
   import IconPackage from "~icons/lucide/package";
@@ -288,6 +293,97 @@
         (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : lfsOpen ? "lfs" : "history");
     }
   }
+
+  const hasWorkspaceTabs = $derived(
+    releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0 || showConflictsTab,
+  );
+
+  const historyTab = $derived<WorkspaceTab>({
+    key: "history",
+    label: "History",
+    title: "Commit history",
+    icon: IconHistory,
+    active: activeView === "history",
+    onSelect: () => (activeView = "history"),
+  });
+
+  const auxiliaryViewTabs = $derived.by((): WorkspaceTab[] => {
+    const out: WorkspaceTab[] = [];
+    if (showConflictsTab) {
+      out.push({
+        key: "conflicts",
+        label: "Conflicts",
+        title: conflictedCount > 0 ? `${conflictedCount} merge conflicts to resolve` : "Merge conflicts",
+        icon: IconGitMerge,
+        iconClass: conflictedCount > 0 ? "text-amber-400" : "",
+        badge: conflictedCount > 0 ? conflictedCount.toLocaleString() : undefined,
+        badgeClass: conflictedCount > 0 ? "border-amber-400/30 bg-amber-400/10 text-amber-400" : undefined,
+        active: activeView === "conflicts",
+        onSelect: () => openConflicts(),
+        onClose: conflictedCount === 0 && !conflictOperationActive ? () => closeConflicts() : undefined,
+        closeTitle: "Close conflicts",
+      });
+    }
+    if (releasesOpen) {
+      out.push({
+        key: "releases",
+        label: "Releases",
+        title: "GitHub releases",
+        icon: IconPackage,
+        active: activeView === "releases",
+        onSelect: () => (activeView = "releases"),
+        onClose: closeReleases,
+        closeTitle: "Close releases",
+      });
+    }
+    if (lfsOpen) {
+      out.push({
+        key: "lfs",
+        label: "Git LFS",
+        title: "Git LFS manager",
+        icon: IconHardDrive,
+        active: activeView === "lfs",
+        onSelect: () => (activeView = "lfs"),
+        onClose: closeLfs,
+        closeTitle: "Close Git LFS",
+      });
+    }
+    return out;
+  });
+
+  const openFileTabs = $derived.by((): WorkspaceTab[] => {
+    const out: WorkspaceTab[] = [];
+    for (const fileName of configTabs) {
+      const key = `config:${fileName}`;
+      out.push({
+        key,
+        label: fileName,
+        title: fileName,
+        icon: IconFileCog,
+        active: activeView === key,
+        dirty: !!configDirty[fileName],
+        onSelect: () => (activeView = key),
+        onClose: () => closeConfigFile(fileName),
+        closeTitle: `Close ${fileName}`,
+      });
+    }
+    for (const t of diffTabs) {
+      const status = diffSourceStatus(t.source);
+      out.push({
+        key: t.key,
+        label: t.title,
+        title: `${t.source.path} · ${diffSourceShortLabel(t.source)}`,
+        filePath: t.source.path,
+        status: status || undefined,
+        sublabel: diffSourceShortLabel(t.source),
+        active: activeView === t.key,
+        onSelect: () => (activeView = t.key),
+        onClose: () => closeDiff(t.key),
+        closeTitle: `Close ${t.title}`,
+      });
+    }
+    return out;
+  });
 
   const commitByHash = $derived(new Map(commits.map((c) => [c.hash, c])));
   const selectedCommit = $derived(commitByHash.get(selectedHash));
@@ -1365,97 +1461,8 @@
       onDeleteTag={deleteTag}
     />
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {#if releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0 || showConflictsTab}
-        <div class="flex h-9 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
-          <button
-            class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
-              ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
-              : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            onclick={() => (activeView = "history")}
-          >
-            <IconHistory class="size-3.5" />History
-          </button>
-          {#if showConflictsTab}
-            <div
-              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'conflicts'
-                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            >
-              <button class="flex items-center gap-1.5" onclick={() => openConflicts()} title="Merge conflicts">
-                <IconGitMerge class="size-3.5 shrink-0 {conflictedCount > 0 ? 'text-amber-400' : 'text-app-accent'}" />
-                <span>Conflicts{conflictedCount > 0 ? ` (${conflictedCount})` : ""}</span>
-              </button>
-              {#if conflictedCount === 0 && !conflictOperationActive}
-                <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={closeConflicts}>
-                  <IconX class="size-3" />
-                </button>
-              {/if}
-            </div>
-          {/if}
-          {#if releasesOpen}
-            <div
-              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'releases'
-                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            >
-              <button class="flex items-center gap-1.5" onclick={() => (activeView = "releases")}>
-                <IconPackage class="size-3.5 shrink-0 text-app-accent" />
-                <span>Releases</span>
-              </button>
-              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/if}
-          {#if lfsOpen}
-            <div
-              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'lfs'
-                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            >
-              <button class="flex items-center gap-1.5" onclick={() => (activeView = "lfs")}>
-                <IconHardDrive class="size-3.5 shrink-0 text-app-accent" />
-                <span>Git LFS</span>
-              </button>
-              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={closeLfs}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/if}
-          {#each configTabs as fileName (fileName)}
-            {@const key = `config:${fileName}`}
-            <div
-              class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === key
-                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-              title={fileName}
-            >
-              <button class="flex min-w-0 items-center gap-1.5 truncate font-mono" onclick={() => (activeView = key)}>
-                <IconFileCog class="size-3.5 shrink-0 text-app-accent" />
-                <span class="truncate">{fileName}</span>
-                {#if configDirty[fileName]}
-                  <span class="size-1.5 shrink-0 rounded-full bg-app-primary" title="Unsaved changes"></span>
-                {/if}
-              </button>
-              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={() => closeConfigFile(fileName)}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/each}
-          {#each diffTabs as t (t.key)}
-            <div
-              class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === t.key
-                ? 'bg-app-panel text-app-text shadow-[inset_0_-2px_0_var(--color-app-accent)]'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-              title={t.source.path}
-            >
-              <button class="min-w-0 truncate" onclick={() => (activeView = t.key)}>{t.title}</button>
-              <button class="rounded-md p-0.5 hover:bg-app-border" title="Close" onclick={() => closeDiff(t.key)}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/each}
-        </div>
+      {#if hasWorkspaceTabs}
+        <WorkspaceTabs home={historyTab} views={auxiliaryViewTabs} files={openFileTabs} />
       {/if}
       {#if repoPath && releasesOpen}
         <div class="min-h-0 min-w-0 flex-1 {activeView === 'releases' ? 'flex' : 'hidden'}">
@@ -1594,7 +1601,8 @@
         {work}
         onClose={() => (changesOpen = false)}
         activeKey={activeView}
-        onOpenFile={(path, area) => openDiff({ kind: "wip", path, area: area as "staged" | "unstaged" | "untracked" })}
+        onOpenFile={(path, area, status) =>
+          openDiff({ kind: "wip", path, area: area as "staged" | "unstaged" | "untracked", status })}
         onOpenConflicts={openConflicts}
         onStatusChanged={refreshWork}
         onCommitted={afterCommit}
@@ -1605,7 +1613,7 @@
           {repoPath}
           commit={selectedCommit}
           activeKey={activeView}
-          onOpenFile={(path) => openDiff({ kind: "commit", hash: selectedCommit.hash, path })}
+          onOpenFile={(path, status) => openDiff({ kind: "commit", hash: selectedCommit.hash, path, status })}
           onReworded={afterReword}
           onClose={() => (selectedHash = "")}
         />
@@ -1616,7 +1624,8 @@
         stash={selectedStashEntry}
         busy={syncing}
         activeKey={activeView}
-        onOpenFile={(path, untracked) => openDiff({ kind: "stash", hash: selectedStashEntry.hash, path, untracked })}
+        onOpenFile={(path, untracked, status) =>
+          openDiff({ kind: "stash", hash: selectedStashEntry.hash, path, untracked, status })}
         onApply={() => stashAction("apply", selectedStash)}
         onPop={() => stashAction("pop", selectedStash)}
         onDrop={() => stashAction("drop", selectedStash)}

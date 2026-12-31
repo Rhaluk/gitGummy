@@ -1,5 +1,5 @@
 import { normalizeCustomPresets, type LfsPreset } from "./lfsPresets";
-import { isThemeChoice, type ThemeChoice } from "./themes";
+import { DEFAULT_THEME_ID, isThemeChoice, type ThemeChoice } from "./themes";
 
 export type ShortcutId =
   | "search"
@@ -87,7 +87,7 @@ export type AppSettings = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: "system",
+  theme: DEFAULT_THEME_ID,
   showGraphAvatars: true,
   terminalFontSize: 12,
   editorShowInlineGhost: true,
@@ -99,6 +99,20 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const STORAGE_KEY = "gitgummy.settings.v1";
+
+function normalizeTheme(value: unknown): ThemeChoice {
+  if (isThemeChoice(value)) return value;
+  // Old builds stored "system" to follow the OS. Migrate once to the concrete
+  // GitGummy theme the user was seeing, then keep that choice fixed.
+  if (value === "system") {
+    const prefersDark =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    return prefersDark ? "dark" : "light";
+  }
+  return DEFAULT_THEME_ID;
+}
 
 export function loadSettings(): AppSettings {
   try {
@@ -137,7 +151,7 @@ export function loadSettings(): AppSettings {
     }
 
     return {
-      theme: isThemeChoice(parsed.theme) ? parsed.theme : DEFAULT_SETTINGS.theme,
+      theme: normalizeTheme(parsed.theme),
       showGraphAvatars:
         typeof parsed.showGraphAvatars === "boolean" ? parsed.showGraphAvatars : DEFAULT_SETTINGS.showGraphAvatars,
       terminalFontSize: fontSize,

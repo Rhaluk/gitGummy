@@ -1,14 +1,13 @@
 import { Window } from "@wailsio/runtime";
-import { findTheme, type Theme, type ThemeChoice } from "./themes";
+import { DEFAULT_THEME_ID, findTheme, THEMES, type Theme, type ThemeChoice } from "./themes";
 
-const media = window.matchMedia("(prefers-color-scheme: dark)");
-let choice: ThemeChoice = "system";
+let choice: ThemeChoice = DEFAULT_THEME_ID;
 // Seeded with the pre-paint inline bootstrap styles set in index.html so the
 // first apply() hands control cleanly back to CSS variables.
 let applied: string[] = ["--color-app-bg", "background-color", "color-scheme"];
 
 function resolve(): Theme {
-  return findTheme(choice) ?? findTheme(media.matches ? "dark" : "light")!;
+  return findTheme(choice) ?? THEMES[0];
 }
 
 let current = $state.raw<Theme>(resolve());
@@ -47,7 +46,3 @@ export function setTheme(next: ThemeChoice): Promise<void> {
   choice = next;
   return apply();
 }
-
-media.addEventListener("change", () => {
-  void apply();
-});

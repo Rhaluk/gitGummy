@@ -309,7 +309,7 @@
         label: "Git Files",
         icon: IconFileCog,
         disabled: !repoName,
-        title: "Edit .gitignore, .gitattributes, or local exclude",
+        title: "Edit .gitignore, .gitattributes, or local exclude; manage Git LFS",
         onclick: () => (openMenu = openMenu === "files" ? null : "files"),
       })}
       {#if openMenu === "files"}
@@ -338,14 +338,14 @@
           <button
             class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-app-hover disabled:opacity-40 disabled:hover:bg-transparent"
             disabled={!repoPath}
-            title={repoPath ? "Track large files with Git LFS" : "Open a repository first"}
+            title={repoPath ? "Inspect tracked files, download, and manage Git LFS" : "Open a repository first"}
             onclick={() => {
               openMenu = null;
               onOpenLfs();
             }}
           >
             <IconHardDrive class="size-3.5 shrink-0 text-app-muted" />
-            <span class="flex-1 truncate font-medium text-app-text">Git LFS Manager...</span>
+            <span class="flex-1 truncate font-medium text-app-text">Git LFS</span>
           </button>
         </div>
       {/if}

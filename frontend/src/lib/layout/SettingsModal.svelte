@@ -409,7 +409,7 @@
           <div class="space-y-5">
             <div>
               <h3 class="text-sm font-semibold text-app-text">Theme</h3>
-              <p class="mt-0.5 text-xs text-app-muted">System follows your OS light or dark setting.</p>
+              <p class="mt-0.5 text-xs text-app-muted">Pick a dark or light palette. Your choice applies immediately and is remembered.</p>
 
               <div class="mt-3">
                 <ThemePicker value={settings.theme} columns={3} onSelect={(theme) => update({ theme })} />

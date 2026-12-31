@@ -117,6 +117,23 @@ function fromPalette(
   const muted = read(p.text);
   const accent = legible(p.accent, [...surfaces, hover, wash], 4.5, ink);
   const h = Object.fromEntries(Object.entries(hues).map(([name, c]) => [name, read(c)])) as Hues;
+  // Diff rows mix a status hue into the theme canvas, then nudge the ink until
+  // it clears 4.5:1 against both the canvas and the tinted row it sits on.
+  const addBg = mix(p.background, h.green, mode === "dark" ? 0.14 : 0.12);
+  const delBg = mix(p.background, h.red, mode === "dark" ? 0.14 : 0.12);
+  const hunkBg = mix(p.background, text, 0.06);
+  const addInk = legible(h.green, [p.background, addBg], 4.5, ink);
+  const delInk = legible(h.red, [p.background, delBg], 4.5, ink);
+  const hunkInk = legible(muted, [p.background, hunkBg], 4.5, ink);
+  const linenoInk = legible(muted, [p.background, addBg, delBg, hunkBg], 4.5, ink);
+  // Semantic status colours follow the same recipe: wash on the canvas, ink
+  // readable on both, and a border strong enough to outline a badge.
+  const successWash = mix(p.background, h.green, mode === "dark" ? 0.14 : 0.12);
+  const warningWash = mix(p.background, h.yellow, mode === "dark" ? 0.14 : 0.12);
+  const dangerWash = mix(p.background, h.red, mode === "dark" ? 0.14 : 0.12);
+  const successInk = legible(h.green, [p.background, successWash], 4.5, ink);
+  const warningInk = legible(h.yellow, [p.background, warningWash], 4.5, ink);
+  const dangerInk = legible(h.red, [p.background, dangerWash], 4.5, ink);
 
   return {
     id,
@@ -137,6 +154,22 @@ function fromPalette(
       "--color-app-primary": p.accent,
       "--color-app-on-primary": inkOn(p.accent),
       "--color-app-link": read(p.links),
+      "--color-diff-add-bg": addBg,
+      "--color-diff-del-bg": delBg,
+      "--color-diff-hunk-bg": hunkBg,
+      "--color-diff-add-ink": addInk,
+      "--color-diff-del-ink": delInk,
+      "--color-diff-hunk-ink": hunkInk,
+      "--color-diff-lineno-ink": linenoInk,
+      "--color-app-success": successInk,
+      "--color-app-success-wash": successWash,
+      "--color-app-success-border": successInk,
+      "--color-app-warning": warningInk,
+      "--color-app-warning-wash": warningWash,
+      "--color-app-warning-border": warningInk,
+      "--color-app-danger": dangerInk,
+      "--color-app-danger-wash": dangerWash,
+      "--color-app-danger-border": dangerInk,
       "--color-red-300": h.red,
       "--color-red-400": h.red,
       "--color-amber-300": h.yellow,
@@ -256,11 +289,14 @@ export const THEMES: Theme[] = [
   }),
 ];
 
-/** A theme id, or "system" to follow the OS with GitGummy's own pair. */
+/** GitGummy's own dark theme, used until the user picks another one. */
+export const DEFAULT_THEME_ID = "dark";
+
+/** A concrete theme id. The old OS-following "system" choice has been removed. */
 export type ThemeChoice = string;
 
 export function isThemeChoice(value: unknown): value is ThemeChoice {
-  return value === "system" || THEMES.some((t) => t.id === value);
+  return typeof value === "string" && THEMES.some((t) => t.id === value);
 }
 
 export function findTheme(id: string): Theme | undefined {

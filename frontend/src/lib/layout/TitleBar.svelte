@@ -50,7 +50,7 @@
     onSignOutAllGitHub = () => {},
     onOpenGitHubProfile,
     onOpenSettings = () => {},
-    themeChoice = "system",
+    themeChoice = "dark",
     onSelectTheme = () => {},
     settingsShortcut = "",
     onRefreshNotifications = () => {},
