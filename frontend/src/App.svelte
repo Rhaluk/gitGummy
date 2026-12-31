@@ -4,7 +4,16 @@
   import { Events } from "@wailsio/runtime";
   import { GitHubService, GitService } from "../bindings/gitgummy";
   import type { AccountStatus, CommitAuthorQuery } from "../bindings/gitgummy/internal/github/models";
-  import type { Ref, RefsInfo, Remote, RepoConfigFile, StashEntry, WorkingStatus, Worktree } from "../bindings/gitgummy/internal/git/models";
+  import type {
+    Ref,
+    RefsInfo,
+    Remote,
+    RepoConfigFile,
+    StashEntry,
+    UndoState,
+    WorkingStatus,
+    Worktree,
+  } from "../bindings/gitgummy/internal/git/models";
   import { authorAvatarKey, parseCommitLog, type GraphCommit } from "./lib/graph";
   import { folderName } from "./lib/format";
   import {
@@ -31,6 +40,7 @@
   import StatusBar from "./lib/layout/StatusBar.svelte";
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
+  import UndoConflictModal from "./lib/layout/UndoConflictModal.svelte";
   import CommitPanel from "./lib/layout/CommitPanel.svelte";
   import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
   import RepoFileEditor from "./lib/layout/RepoFileEditor.svelte";
@@ -91,6 +101,10 @@
   let syncNote = $state("");
   let pushRemotes = $state<string[] | null>(null);
   let error = $state("");
+  let undoState = $state<UndoState | null>(null);
+  let undoConflict = $state<{ kind: "undo" | "redo"; label: string; conflicts: string[] } | null>(null);
+  // Shared monotonic token for undo-state reads (see refreshUndoState).
+  let undoSeq = 0;
   // One terminal per repository tab. Switching tabs only hides it, so a running
   // command and the scrollback survive; closing the terminal or the tab ends it.
   type TabTerminal = { tabId: number; dir: string; shown: boolean };
@@ -286,6 +300,64 @@
       activeView =
         diffTabs[Math.min(idx, diffTabs.length - 1)]?.key ??
         (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : lfsOpen ? "lfs" : "history");
+    }
+  }
+
+  // ---- Undo / redo state. ----
+  // Trailing separators may differ between terminal payloads and repoPath.
+  function normalizeRepoPath(path: string): string {
+    return path.replace(/[\\/]+$/, "");
+  }
+
+  function isCurrentRepoPath(path: string): boolean {
+    if (!path || !repoPath) return false;
+    return normalizeRepoPath(path) === normalizeRepoPath(repoPath);
+  }
+
+  // Every undo-state read shares one monotonic token: a slow response from an
+  // earlier request must never overwrite a newer state (for example a
+  // SyncUndoBaseline result that just picked up an external Git change).
+  function applyUndoState(path: string, state: UndoState | null | undefined, seq: number) {
+    if (!state || seq !== undoSeq || !isCurrentRepoPath(path)) return;
+    undoState = state;
+  }
+
+  // Set while SyncUndoBaseline is running; undo-state reads wait for it so
+  // they cannot observe undo.json mid-sync and report stale state.
+  let undoBaselinePromise: Promise<void> | null = null;
+
+  async function refreshUndoState(path = repoPath) {
+    if (!path) return;
+    const seq = ++undoSeq;
+    while (undoBaselinePromise) await undoBaselinePromise;
+    if (!isCurrentRepoPath(path)) return;
+    try {
+      const state = await GitService.GetUndoState(path);
+      applyUndoState(path, state, seq);
+    } catch {
+      // Keep the last known undo state.
+    }
+  }
+
+  async function syncUndoBaseline() {
+    if (!repoPath || loading) return;
+    const path = repoPath;
+    const seq = ++undoSeq;
+    const prev = undoBaselinePromise;
+    const run = (async () => {
+      if (prev) await prev;
+      try {
+        const state = await GitService.SyncUndoBaseline(path);
+        applyUndoState(path, state, seq);
+      } catch {
+        // Keep the last known undo state.
+      }
+    })();
+    undoBaselinePromise = run;
+    try {
+      await run;
+    } finally {
+      if (undoBaselinePromise === run) undoBaselinePromise = null;
     }
   }
 
@@ -505,6 +577,35 @@
         for (const path of repos) await openRepoPath(path);
       })();
     });
+    const offTerminalDone = Events.On(
+      "terminal:command-done",
+      (ev: {
+        data: {
+          id: string;
+          dir: string;
+          command?: string;
+          exitCode?: number;
+          recorded?: boolean;
+          label?: string;
+        };
+      }) => {
+        const payload = ev?.data;
+        if (!payload?.dir || !repoPath) return;
+        // Ignore commands run from another open tab's terminal.
+        if (!isCurrentRepoPath(payload.dir)) return;
+        const path = repoPath;
+        void refreshUndoState(path);
+        if (payload.recorded) {
+          void loadGraph(path);
+          void refreshWork();
+          lfsRevision += 1;
+          gitattributesRevision += 1;
+        } else {
+          // Not recorded: the working tree may still differ (e.g. untracked files).
+          void refreshWork();
+        }
+      },
+    );
 
     window.addEventListener("keydown", onGlobalKey, true);
 
@@ -514,6 +615,7 @@
       offOpen();
       offRecent();
       offDropped();
+      offTerminalDone();
     };
   });
 
@@ -529,6 +631,11 @@
     if (!repoPath) return;
     activeView = "history"; // search lives in the History view
     void commitList?.openSearch();
+  }
+
+  function isEditableTarget(e: KeyboardEvent): boolean {
+    const target = e.target as HTMLElement | null;
+    return !!target?.closest?.('input, textarea, select, [contenteditable="true"], .xterm');
   }
 
   function onGlobalKey(e: KeyboardEvent) {
@@ -551,6 +658,22 @@
       e.preventDefault();
       e.stopPropagation();
       openSearch();
+      return;
+    }
+    // Undo / Redo. Leave text fields, terminal job control and background
+    // modals alone so their own Cmd/Ctrl+Z behavior keeps working.
+    if (undoConflict || githubModalOpen || pushRemotes) return;
+    if (isEditableTarget(e)) return;
+    if (matchesShortcut(e, settings.shortcuts.undo, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void runUndoRedo("undo", false);
+      return;
+    }
+    if (matchesShortcut(e, settings.shortcuts.redo, isMac)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void runUndoRedo("redo", false);
     }
   }
 
@@ -589,6 +712,9 @@
   async function loadGraph(path: string): Promise<void> {
     const seq = ++graphSeq;
     const current = () => seq === graphSeq && path === repoPath;
+    // Mutations that reload the graph (commit, pull, branch, ...) also refresh
+    // the toolbar's undo state. Reads undo.json, so it is cheap.
+    void refreshUndoState(path);
     // Ask for the rest right away: git walks it while the first page renders.
     // If the history fits in the first page, this returns empty at once.
     const restReq = GitService.GetCommitLog(path, FIRST_PAGE, 0);
@@ -713,6 +839,9 @@
   function resetView() {
     graphSeq++;
     resetAvatars();
+    undoState = null;
+    undoConflict = null;
+    undoSeq++;
     remoteInfos = [];
     stashes = [];
     worktrees = [];
@@ -809,6 +938,8 @@
 
   async function loadRepo(targetPath: string) {
     const seq = ++loadSeq;
+    undoState = null;
+    undoSeq++;
     resetAvatars();
     selectedHash = "";
     diffTabs = [];
@@ -833,6 +964,17 @@
       pullRemote = defaultRemote;
       pushRemote = defaultRemote;
       recentRepos = (await GitService.AddRecentRepo(targetPath)) ?? [];
+      if (seq === loadSeq) {
+        // Detect Git changes made outside GitGummy since this repo was last open.
+        // Sequenced after loadGraph so its fire-and-forget refresh cannot win.
+        const baselineSeq = ++undoSeq;
+        try {
+          const state = await GitService.SyncUndoBaseline(targetPath);
+          if (seq === loadSeq) applyUndoState(targetPath, state, baselineSeq);
+        } catch {
+          // The repo still opens even if the undo baseline cannot be synced.
+        }
+      }
     } catch (err) {
       if (seq !== loadSeq) return;
       resetView();
@@ -907,7 +1049,12 @@
         const target = repoPath;
         if (!target || loading) break;
         const status = await GitService.GetWorkingStatus(target);
-        if (target === repoPath) work = status;
+        if (target === repoPath) {
+          work = status;
+          // Sub-panel mutations (stage/unstage, reword, config save, LFS,
+          // conflicts, stash) come through here instead of loadGraph.
+          void refreshUndoState(target);
+        }
       } while (workRefreshQueued);
     } catch {
       // Keep the last known status.
@@ -918,9 +1065,78 @@
 
   function onWindowFocus() {
     void refreshWork();
+    // Pick up Git changes made in another terminal or app since the last focus.
+    void syncUndoBaseline();
     if (githubStatus?.signedIn && Date.now() - lastNotifFetchMs > 25_000) {
       void refreshGitHubNotifications(true);
     }
+  }
+
+  async function runUndoRedo(kind: "undo" | "redo", force: boolean) {
+    if (!repoPath || syncing) return;
+    const path = repoPath;
+    syncing = true;
+    error = "";
+    pushErrorAction = null;
+    try {
+      const res = kind === "undo" ? await GitService.Undo(path, force) : await GitService.Redo(path, force);
+      // The user may have switched tabs while the operation was running.
+      if (!isCurrentRepoPath(path)) {
+        if (res.applied) {
+          const title = res.notice || `${kind === "undo" ? "Undid" : "Redid"}: ${res.label || "operation"}`;
+          recordActivity(res.notice ? "info" : "success", title, { repo: folderName(path) });
+        }
+        return;
+      }
+      if (res.needsConfirm) {
+        undoConflict = { kind, label: res.label ?? "", conflicts: res.conflicts ?? [] };
+        return;
+      }
+      if (res.state) {
+        undoState = res.state;
+        // In-flight GetUndoState reads started before this result are stale now.
+        undoSeq++;
+      }
+      if (!res.applied) return;
+      // Diffs, stash selection and WIP panels referenced pre-undo state.
+      selectedHash = "";
+      selectedStash = "";
+      changesOpen = false;
+      diffTabs = [];
+      activeView =
+        activeView === "releases" || activeView === "lfs" || activeView.startsWith("config:") ? activeView : "history";
+      await loadGraph(path);
+      await refreshWork();
+      lfsRevision += 1;
+      gitattributesRevision += 1;
+      if (res.notice) {
+        recordActivity("info", res.notice, { repo: folderName(path) });
+      } else {
+        recordActivity("success", `${kind === "undo" ? "Undid" : "Redid"}: ${res.label || "operation"}`, {
+          repo: folderName(path),
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      error = msg;
+      recordActivity("error", kind === "undo" ? "Undo failed" : "Redo failed", {
+        detail: msg,
+        repo: folderName(path),
+      });
+    } finally {
+      syncing = false;
+    }
+  }
+
+  async function confirmUndoConflict() {
+    const pending = undoConflict;
+    undoConflict = null;
+    if (!pending) return;
+    await runUndoRedo(pending.kind, true);
+  }
+
+  function cancelUndoConflict() {
+    undoConflict = null;
   }
 
   async function handlePull() {
@@ -1335,6 +1551,11 @@
     onOpenLfs={openLfs}
     terminalShortcut={formatShortcut(settings.shortcuts.toggleTerminal, isMac)}
     searchShortcut={formatShortcut(settings.shortcuts.search, isMac)}
+    {undoState}
+    undoShortcut={formatShortcut(settings.shortcuts.undo, isMac)}
+    redoShortcut={formatShortcut(settings.shortcuts.redo, isMac)}
+    onUndo={() => void runUndoRedo("undo", false)}
+    onRedo={() => void runUndoRedo("redo", false)}
   />
   <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <Sidebar
@@ -1671,6 +1892,15 @@
       onSignOutGitHub={signOutGitHub}
       onSignOutAllGitHub={() => void signOutAllGitHub()}
       onClose={() => (settingsOpen = false)}
+    />
+  {/if}
+  {#if undoConflict}
+    <UndoConflictModal
+      kind={undoConflict.kind}
+      label={undoConflict.label}
+      conflicts={undoConflict.conflicts}
+      onConfirm={() => void confirmUndoConflict()}
+      onCancel={cancelUndoConflict}
     />
   {/if}
   <ToastStack {toasts} onDismiss={dismissToast} />

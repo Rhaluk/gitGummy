@@ -249,6 +249,13 @@ export function GetStashFiles(repoPath: string, hash: string): $CancellablePromi
 }
 
 /**
+ * GetUndoState returns the persisted undo/redo timeline for the checkout at repoPath.
+ */
+export function GetUndoState(repoPath: string): $CancellablePromise<git$0.UndoState> {
+    return $Call.ByID(3897651074, repoPath);
+}
+
+/**
  * GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
  */
 export function GetWorkingStatus(repoPath: string): $CancellablePromise<git$0.WorkingStatus> {
@@ -362,6 +369,14 @@ export function ReadRepoConfigFile(repoPath: string, fileName: string): $Cancell
 }
 
 /**
+ * Redo re-applies the most recently undone operation, with the same dirty-work
+ * confirmation contract as Undo.
+ */
+export function Redo(repoPath: string, force: boolean): $CancellablePromise<git$0.UndoResult> {
+    return $Call.ByID(2589685945, repoPath, force);
+}
+
+/**
  * RefreshRepoSuggestions invalidates the cached path index for repoPath and returns the fresh count.
  */
 export function RefreshRepoSuggestions(repoPath: string): $CancellablePromise<number> {
@@ -471,6 +486,24 @@ export function StashPop(repoPath: string, hash: string): $CancellablePromise<st
  */
 export function SwitchBranch(repoPath: string, name: string, remote: boolean): $CancellablePromise<void> {
     return $Call.ByID(3683556681, repoPath, name, remote);
+}
+
+/**
+ * SyncUndoBaseline detects Git ref changes made outside GitGummy (for example
+ * in an external terminal) and turns them into an external undo entry. It is
+ * called when a repository is opened and when the window regains focus.
+ */
+export function SyncUndoBaseline(repoPath: string): $CancellablePromise<git$0.UndoState> {
+    return $Call.ByID(2548892815, repoPath);
+}
+
+/**
+ * Undo restores the repository to the state before the most recent operation.
+ * When newer unsaved edits would be overwritten it returns NeedsConfirm=true
+ * with the conflicting paths instead of changing anything.
+ */
+export function Undo(repoPath: string, force: boolean): $CancellablePromise<git$0.UndoResult> {
+    return $Call.ByID(2554715551, repoPath, force);
 }
 
 /**

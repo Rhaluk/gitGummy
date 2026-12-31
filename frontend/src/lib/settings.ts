@@ -5,6 +5,8 @@ export type ShortcutId =
   | "search"
   | "toggleTerminal"
   | "openSettings"
+  | "undo"
+  | "redo"
   | "editorSave"
   | "editorToggleSuggestions"
   | "editorFocusSuggestions";
@@ -45,6 +47,18 @@ export const SHORTCUT_METAS: ShortcutMeta[] = [
     description: "Open the GitGummy settings window",
   },
   {
+    id: "undo",
+    group: "general",
+    label: "Undo",
+    description: "Undo the last Git or terminal operation",
+  },
+  {
+    id: "redo",
+    group: "general",
+    label: "Redo",
+    description: "Redo the last undone operation",
+  },
+  {
     id: "editorSave",
     group: "editor",
     label: "Save Git file",
@@ -68,6 +82,8 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutId, ShortcutBinding> = {
   search: { key: "f", mod: true },
   toggleTerminal: { key: "t", mod: true, shift: true },
   openSettings: { key: ",", mod: true },
+  undo: { key: "z", mod: true },
+  redo: { key: "z", mod: true, shift: true },
   editorSave: { key: "s", mod: true },
   editorToggleSuggestions: { key: "j", mod: true },
   editorFocusSuggestions: { key: "ArrowDown", alt: true },

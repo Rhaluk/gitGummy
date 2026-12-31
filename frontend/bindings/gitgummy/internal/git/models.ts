@@ -333,6 +333,57 @@ export interface StashEntry {
 }
 
 /**
+ * UndoResult is returned by Undo/Redo. When NeedsConfirm is true the operation
+ * was not applied because overwriting newer edits requires force=true; Conflict
+ * lists the paths that would be overwritten.
+ */
+export interface UndoResult {
+    "applied": boolean;
+    "needsConfirm": boolean;
+    "conflicts": string[] | null;
+    "source"?: UndoSource;
+    "label"?: string;
+    "notice"?: string;
+    "state": UndoState;
+}
+
+/**
+ * UndoSource identifies where an operation came from.
+ */
+export enum UndoSource {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    UndoSourceUI = "ui",
+    UndoSourceTerminal = "terminal",
+    UndoSourceExternal = "external",
+};
+
+/**
+ * UndoState is what the toolbar needs to render undo/redo controls.
+ */
+export interface UndoState {
+    "canUndo": boolean;
+    "canRedo": boolean;
+    "undoLabel": string;
+    "redoLabel": string;
+    "undoEntries": UndoSummary[] | null;
+    "redoEntries": UndoSummary[] | null;
+}
+
+/**
+ * UndoSummary is the compact form of an entry shown in the toolbar timeline.
+ */
+export interface UndoSummary {
+    "id": string;
+    "source": UndoSource;
+    "label": string;
+    "timestamp": number;
+}
+
+/**
  * WorkingStatus summarizes uncommitted changes in a repository.
  */
 export interface WorkingStatus {
