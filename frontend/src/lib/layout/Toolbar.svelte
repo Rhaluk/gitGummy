@@ -1,6 +1,13 @@
 <script lang="ts">
   import type { Component } from "svelte";
-  import type { Ref, RepoConfigFile, Worktree } from "../../../bindings/gitgummy/internal/git/models";
+  import {
+    UndoSource,
+    type Ref,
+    type RepoConfigFile,
+    type UndoState,
+    type UndoSummary,
+    type Worktree,
+  } from "../../../bindings/gitgummy/internal/git/models";
   import { tooltip } from "../tooltip";
   import BranchMenu from "./BranchMenu.svelte";
   import IconFileCog from "~icons/lucide/file-cog";
@@ -17,6 +24,11 @@
   import IconPackage from "~icons/lucide/package";
   import IconHardDrive from "~icons/lucide/hard-drive";
   import IconSearch from "~icons/lucide/search";
+  import IconUndo from "~icons/lucide/undo-2";
+  import IconRedo from "~icons/lucide/redo-2";
+  import IconHistory from "~icons/lucide/history";
+  import IconPointer from "~icons/lucide/mouse-pointer-click";
+  import IconRefresh from "~icons/lucide/refresh-cw";
 
   let {
     repoName,
@@ -48,6 +60,11 @@
     onOpenLfs = () => {},
     terminalShortcut = "",
     searchShortcut = "",
+    undoState = null,
+    undoShortcut = "",
+    redoShortcut = "",
+    onUndo = () => {},
+    onRedo = () => {},
   }: {
     repoName: string;
     branch: string;
@@ -79,6 +96,11 @@
     onOpenLfs?: () => void;
     terminalShortcut?: string;
     searchShortcut?: string;
+    undoState?: UndoState | null;
+    undoShortcut?: string;
+    redoShortcut?: string;
+    onUndo?: () => void;
+    onRedo?: () => void;
   } = $props();
 
   let switchGroupEl: HTMLDivElement | undefined = $state();
@@ -105,10 +127,37 @@
 
   type Action = { label: string; icon: Component; disabled?: boolean; title?: string; shortcut?: string; onclick?: () => void };
 
-  let openMenu = $state<"pull" | "push" | "branch" | "switch" | "files" | null>(null);
+  let openMenu = $state<"pull" | "push" | "branch" | "switch" | "files" | "history" | null>(null);
   let pullGroupEl: HTMLDivElement | undefined = $state();
   let pushGroupEl: HTMLDivElement | undefined = $state();
   let filesGroupEl: HTMLDivElement | undefined = $state();
+  let historyGroupEl: HTMLDivElement | undefined = $state();
+
+  const undoEntries = $derived(undoState?.undoEntries ?? []);
+  const redoEntries = $derived(undoState?.redoEntries ?? []);
+
+  function relativeTime(timestamp: number, nowMs = Date.now()): string {
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return "";
+    const elapsed = Math.max(0, Math.floor(nowMs / 1000 - timestamp));
+    if (elapsed < 45) return "just now";
+    const minutes = Math.floor(elapsed / 60);
+    if (minutes < 60) return `${Math.max(1, minutes)}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.floor(hours / 24)}d ago`;
+  }
+
+  function sourceMeta(source: UndoSource): { icon: Component; label: string } {
+    switch (source) {
+      case UndoSource.UndoSourceTerminal:
+        return { icon: IconTerminal, label: "Terminal command" };
+      case UndoSource.UndoSourceExternal:
+        return { icon: IconRefresh, label: "External Git change" };
+      case UndoSource.UndoSourceUI:
+      default:
+        return { icon: IconPointer, label: "GitGummy action" };
+    }
+  }
 
   function handleWindowPointerDown(e: PointerEvent) {
     const target = e.target as Node;
@@ -121,6 +170,8 @@
     } else if (openMenu === "switch" && switchGroupEl && !switchGroupEl.contains(target)) {
       openMenu = null;
     } else if (openMenu === "files" && filesGroupEl && !filesGroupEl.contains(target)) {
+      openMenu = null;
+    } else if (openMenu === "history" && historyGroupEl && !historyGroupEl.contains(target)) {
       openMenu = null;
     }
   }
@@ -199,6 +250,18 @@
       </div>
     {/if}
   </div>
+{/snippet}
+
+{#snippet historyRowContent(entry: UndoSummary)}
+  {@const meta = sourceMeta(entry.source)}
+  <span
+    class="flex size-5 shrink-0 items-center justify-center rounded border border-app-border bg-app-bg text-app-muted"
+    title={meta.label}
+  >
+    <meta.icon class="size-3" />
+  </span>
+  <span class="min-w-0 flex-1 truncate text-app-text">{entry.label}</span>
+  <span class="shrink-0 text-[10px] whitespace-nowrap text-app-muted">{relativeTime(entry.timestamp)}</span>
 {/snippet}
 
 <!-- Left to right: where you are, sync with the remote, local work, repository tools. -->
@@ -367,6 +430,149 @@
     })}
 
     <div class="flex-1"></div>
+
+    <div
+      class="relative flex h-8 shrink-0 items-stretch rounded-md border border-app-border bg-app-control"
+      bind:this={historyGroupEl}
+    >
+      <span
+        class="flex"
+        use:tooltip={{
+          label: undoState?.canUndo ? `Undo: ${undoState.undoLabel}` : "Nothing to undo",
+          shortcut: undoShortcut,
+        }}
+      >
+        <button
+          type="button"
+          disabled={!repoName || syncing || !undoState?.canUndo}
+          aria-label="Undo"
+          onclick={() => {
+            openMenu = null;
+            onUndo();
+          }}
+          class="flex items-center rounded-l-md px-2 text-app-text hover:bg-app-hover disabled:pointer-events-none disabled:opacity-40"
+        >
+          <IconUndo class="size-4 shrink-0" />
+        </button>
+      </span>
+      <span
+        class="flex"
+        use:tooltip={{
+          label: undoState?.canRedo ? `Redo: ${undoState.redoLabel}` : "Nothing to redo",
+          shortcut: redoShortcut,
+        }}
+      >
+        <button
+          type="button"
+          disabled={!repoName || syncing || !undoState?.canRedo}
+          aria-label="Redo"
+          onclick={() => {
+            openMenu = null;
+            onRedo();
+          }}
+          class="flex items-center border-l border-app-border px-2 text-app-text hover:bg-app-hover disabled:pointer-events-none disabled:opacity-40"
+        >
+          <IconRedo class="size-4 shrink-0" />
+        </button>
+      </span>
+      <span
+        class="flex"
+        use:tooltip={{ label: "Recent operations" }}
+      >
+        <button
+          type="button"
+          disabled={!repoName}
+          aria-label="Recent operations"
+          aria-haspopup="menu"
+          aria-expanded={openMenu === "history"}
+          onclick={() => (openMenu = openMenu === "history" ? null : "history")}
+          class="flex items-center rounded-r-md border-l border-app-border px-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:pointer-events-none disabled:opacity-40"
+        >
+          <IconChevronDown class="size-3.5 transition-transform {openMenu === 'history' ? 'rotate-180' : ''}" />
+        </button>
+      </span>
+
+      {#if openMenu === "history"}
+        <div class="absolute top-full right-0 z-50 mt-1 w-80 rounded-md border border-app-border bg-app-panel py-1 shadow-xl">
+          <div class="flex items-center gap-2 border-b border-app-border px-3 py-1.5 text-[10px] font-semibold tracking-wider text-app-muted uppercase">
+            <IconHistory class="size-3.5" />
+            <span>Recent Operations</span>
+          </div>
+          {#if undoEntries.length === 0 && redoEntries.length === 0}
+            <div class="px-3 py-4 text-center text-xs text-app-muted">No operations yet</div>
+          {:else}
+            <div class="max-h-80 overflow-y-auto">
+              {#if undoEntries.length > 0}
+                <div class="px-3 pt-2 pb-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">Undo</div>
+                {#each undoEntries as entry, i (entry.id)}
+                  {#if i === 0}
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      title={`Undo: ${entry.label}`}
+                      onclick={() => {
+                        openMenu = null;
+                        onUndo();
+                      }}
+                      class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-app-hover disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      {@render historyRowContent(entry)}
+                      <span class="shrink-0 rounded-sm border border-app-border px-1 text-[10px] font-medium text-app-accent">Undo</span>
+                    </button>
+                  {:else}
+                    <div title={entry.label} class="flex w-full items-center gap-2 px-3 py-1.5 text-xs">
+                      {@render historyRowContent(entry)}
+                    </div>
+                  {/if}
+                {/each}
+              {/if}
+              {#if redoEntries.length > 0}
+                <div class="px-3 pt-2 pb-1 text-[10px] font-semibold tracking-wider text-app-muted uppercase">Redo</div>
+                {#each redoEntries as entry, i (entry.id)}
+                  {#if i === 0}
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      title={`Redo: ${entry.label}`}
+                      onclick={() => {
+                        openMenu = null;
+                        onRedo();
+                      }}
+                      class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-app-hover disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      {@render historyRowContent(entry)}
+                      <span class="shrink-0 rounded-sm border border-app-border px-1 text-[10px] font-medium text-app-accent">Redo</span>
+                    </button>
+                  {:else}
+                    <div title={entry.label} class="flex w-full items-center gap-2 px-3 py-1.5 text-xs">
+                      {@render historyRowContent(entry)}
+                    </div>
+                  {/if}
+                {/each}
+              {/if}
+            </div>
+          {/if}
+          {#if undoShortcut || redoShortcut}
+            <div class="mt-1 flex items-center gap-3 border-t border-app-border px-3 py-1.5 text-[10px] text-app-muted">
+              {#if undoShortcut}
+                <span class="flex items-center gap-1">
+                  <kbd class="rounded-sm border border-app-border bg-app-bg px-1 font-mono text-[10px]">{undoShortcut}</kbd>
+                  Undo
+                </span>
+              {/if}
+              {#if redoShortcut}
+                <span class="flex items-center gap-1">
+                  <kbd class="rounded-sm border border-app-border bg-app-bg px-1 font-mono text-[10px]">{redoShortcut}</kbd>
+                  Redo
+                </span>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <div class="h-6 w-px shrink-0 bg-app-border"></div>
 
     <button
       class="flex h-8 min-w-8 items-center gap-2 rounded-md border border-app-border bg-app-bg px-2 text-xs text-app-muted hover:border-app-accent hover:text-app-text disabled:opacity-40 @min-[72rem]:w-56"

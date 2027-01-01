@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -32,7 +32,9 @@ export function CopyCode(code: string): $CancellablePromise<boolean> {
  * CreateRelease creates a GitHub Release and streams all queued local build files (.dmg, .exe, etc.) with progress events.
  */
 export function CreateRelease(repoPath: string, input: github$0.CreateReleaseInput): $CancellablePromise<github$0.ReleaseItem> {
-    return $Call.ByID(3066005103, repoPath, input);
+    return $Call.ByID(3066005103, repoPath, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -53,14 +55,18 @@ export function DeleteReleaseAsset(repoPath: string, assetID: number): $Cancella
  * DismissPrompt marks the first-launch GitHub authorize prompt as seen.
  */
 export function DismissPrompt(): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(741775772);
+    return $Call.ByID(741775772).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * GenerateReleaseNotes asks GitHub to auto-generate release title and changelog notes for tagName.
  */
 export function GenerateReleaseNotes(repoPath: string, tagName: string, target: string): $CancellablePromise<github$0.ReleaseNotesPreview> {
-    return $Call.ByID(3770698075, repoPath, tagName, target);
+    return $Call.ByID(3770698075, repoPath, tagName, target).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
@@ -74,28 +80,36 @@ export function GetRepoGitHubSlug(repoPath: string): $CancellablePromise<string>
  * GetStatus returns the current signed-in GitHub user (without exposing raw tokens).
  */
 export function GetStatus(): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(3449623008);
+    return $Call.ByID(3449623008).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * InspectReleaseFiles returns verified file names and sizes for local file paths.
  */
-export function InspectReleaseFiles(paths: string[] | null): $CancellablePromise<github$0.LocalFileInfo[] | null> {
-    return $Call.ByID(2810236342, paths);
+export function InspectReleaseFiles(paths: string[]): $CancellablePromise<github$0.LocalFileInfo[]> {
+    return $Call.ByID(2810236342, paths).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * ListNotifications fetches recent GitHub notifications for the signed-in user.
  */
-export function ListNotifications(limit: number): $CancellablePromise<github$0.NotificationItem[] | null> {
-    return $Call.ByID(2474843874, limit);
+export function ListNotifications(limit: number): $CancellablePromise<github$0.NotificationItem[]> {
+    return $Call.ByID(2474843874, limit).then(($result: any) => {
+        return $$createType6($result);
+    });
 }
 
 /**
  * ListReleases lists GitHub Releases and their downloadable build assets for repoPath.
  */
-export function ListReleases(repoPath: string): $CancellablePromise<github$0.ReleaseItem[] | null> {
-    return $Call.ByID(1768917580, repoPath);
+export function ListReleases(repoPath: string): $CancellablePromise<github$0.ReleaseItem[]> {
+    return $Call.ByID(1768917580, repoPath).then(($result: any) => {
+        return $$createType7($result);
+    });
 }
 
 /**
@@ -123,7 +137,9 @@ export function OpenGitHubURL(targetURL: string): $CancellablePromise<void> {
  * PublishDraftRelease publishes a draft GitHub Release.
  */
 export function PublishDraftRelease(repoPath: string, releaseID: number): $CancellablePromise<github$0.ReleaseItem> {
-    return $Call.ByID(551323101, repoPath, releaseID);
+    return $Call.ByID(551323101, repoPath, releaseID).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -131,50 +147,64 @@ export function PublishDraftRelease(repoPath: string, releaseID: number): $Cance
  * If it was the active account and another saved account exists, GitGummy switches to the remaining account.
  */
 export function RemoveAccount(login: string): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(1279984777, login);
+    return $Call.ByID(1279984777, login).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * ResolveCommitAvatars resolves GitHub profile avatar URLs for commit authors in repoPath
  * when the user is signed in to GitHub.
  */
-export function ResolveCommitAvatars(repoPath: string, queries: github$0.CommitAuthorQuery[] | null): $CancellablePromise<{ [_ in string]?: string } | null> {
-    return $Call.ByID(2416041023, repoPath, queries);
+export function ResolveCommitAvatars(repoPath: string, queries: github$0.CommitAuthorQuery[]): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(2416041023, repoPath, queries).then(($result: any) => {
+        return $$createType8($result);
+    });
 }
 
 /**
  * SaveClientID updates the GitHub OAuth App Client ID used for Device Flow.
  */
 export function SaveClientID(clientID: string): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(2989105965, clientID);
+    return $Call.ByID(2989105965, clientID).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * SelectReleaseFiles opens a native multi-file dialog to choose build artifacts (.dmg, .exe, .zip, etc.).
  */
-export function SelectReleaseFiles(): $CancellablePromise<github$0.LocalFileInfo[] | null> {
-    return $Call.ByID(949926914);
+export function SelectReleaseFiles(): $CancellablePromise<github$0.LocalFileInfo[]> {
+    return $Call.ByID(949926914).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * SignInWithToken authenticates using a GitHub Personal Access Token.
  */
 export function SignInWithToken(token: string): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(3932025529, token);
+    return $Call.ByID(3932025529, token).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * SignOut removes the currently active GitHub account (or switches to the next saved account if any remain).
  */
 export function SignOut(): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(3751366609);
+    return $Call.ByID(3751366609).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * SignOutAll removes all saved GitHub accounts.
  */
 export function SignOutAll(): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(2086198568);
+    return $Call.ByID(2086198568).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
@@ -182,7 +212,9 @@ export function SignOutAll(): $CancellablePromise<github$0.AccountStatus> {
  * opens github.com/login/device in the default browser, and polls in the background.
  */
 export function StartDeviceAuth(clientID: string): $CancellablePromise<github$0.DeviceCodeChallenge> {
-    return $Call.ByID(52599498, clientID);
+    return $Call.ByID(52599498, clientID).then(($result: any) => {
+        return $$createType9($result);
+    });
 }
 
 /**
@@ -197,12 +229,28 @@ export function StartWebAuth(clientID: string): $CancellablePromise<string> {
  * SwitchAccount switches the active GitHub account to login without re-authenticating.
  */
 export function SwitchAccount(login: string): $CancellablePromise<github$0.AccountStatus> {
-    return $Call.ByID(2540610357, login);
+    return $Call.ByID(2540610357, login).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * UploadReleaseAssets streams additional local build files (.dmg, .exe, etc.) onto an existing GitHub Release.
  */
-export function UploadReleaseAssets(repoPath: string, releaseID: number, assetPaths: string[] | null): $CancellablePromise<github$0.ReleaseItem> {
-    return $Call.ByID(2734695589, repoPath, releaseID, assetPaths);
+export function UploadReleaseAssets(repoPath: string, releaseID: number, assetPaths: string[]): $CancellablePromise<github$0.ReleaseItem> {
+    return $Call.ByID(2734695589, repoPath, releaseID, assetPaths).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = github$0.ReleaseItem.createFrom;
+const $$createType1 = github$0.AccountStatus.createFrom;
+const $$createType2 = github$0.ReleaseNotesPreview.createFrom;
+const $$createType3 = github$0.LocalFileInfo.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = github$0.NotificationItem.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $Create.Array($$createType0);
+const $$createType8 = $Create.Map($Create.Any, $Create.Any);
+const $$createType9 = github$0.DeviceCodeChallenge.createFrom;

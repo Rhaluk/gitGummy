@@ -3,7 +3,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -26,8 +26,10 @@ export function AbortMerge(repoPath: string): $CancellablePromise<void> {
 /**
  * AddRecentRepo records repoPath as recently opened and refreshes the macOS menu if present.
  */
-export function AddRecentRepo(repoPath: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(2365701143, repoPath);
+export function AddRecentRepo(repoPath: string): $CancellablePromise<string[]> {
+    return $Call.ByID(2365701143, repoPath).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -40,8 +42,10 @@ export function AddRemote(repoPath: string, name: string, url: string): $Cancell
 /**
  * ClearRecentRepos clears all saved recent repositories and refreshes the macOS menu if present.
  */
-export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(901649190);
+export function ClearRecentRepos(): $CancellablePromise<string[]> {
+    return $Call.ByID(901649190).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -98,8 +102,10 @@ export function FetchRemote(repoPath: string, name: string): $CancellablePromise
 /**
  * GetCommitBodyPreviews returns the first body preview line for a batch of commit hashes.
  */
-export function GetCommitBodyPreviews(repoPath: string, hashes: string[] | null): $CancellablePromise<{ [_ in string]?: string } | null> {
-    return $Call.ByID(3779063847, repoPath, hashes);
+export function GetCommitBodyPreviews(repoPath: string, hashes: string[]): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(3779063847, repoPath, hashes).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
@@ -112,8 +118,10 @@ export function GetCommitFileDiff(repoPath: string, hash: string, file: string):
 /**
  * GetCommitFiles lists the files changed by the commit hash in repoPath.
  */
-export function GetCommitFiles(repoPath: string, hash: string): $CancellablePromise<git$0.CommitFile[] | null> {
-    return $Call.ByID(434630353, repoPath, hash);
+export function GetCommitFiles(repoPath: string, hash: string): $CancellablePromise<git$0.CommitFile[]> {
+    return $Call.ByID(434630353, repoPath, hash).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
@@ -136,7 +144,9 @@ export function GetCommitMessage(repoPath: string, hash: string): $CancellablePr
  * side metadata, text contents, the working copy and the Ours-vs-Theirs diff.
  */
 export function GetConflictFileDetail(repoPath: string, filePath: string): $CancellablePromise<git$0.ConflictFileDetail> {
-    return $Call.ByID(1497215538, repoPath, filePath);
+    return $Call.ByID(1497215538, repoPath, filePath).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -145,7 +155,9 @@ export function GetConflictFileDetail(repoPath: string, filePath: string): $Canc
  * every unmerged file with its sizes (never its content).
  */
 export function GetConflictState(repoPath: string): $CancellablePromise<git$0.ConflictState> {
-    return $Call.ByID(1572000342, repoPath);
+    return $Call.ByID(1572000342, repoPath).then(($result: any) => {
+        return $$createType5($result);
+    });
 }
 
 /**
@@ -160,22 +172,28 @@ export function GetFileDiff(repoPath: string, file: string, area: string): $Canc
  * GetLfsGlobalConfig returns the global Git LFS installation and settings.
  */
 export function GetLfsGlobalConfig(): $CancellablePromise<git$0.LfsGlobalConfig> {
-    return $Call.ByID(1416913951);
+    return $Call.ByID(1416913951).then(($result: any) => {
+        return $$createType6($result);
+    });
 }
 
 /**
  * GetLfsPatternMatches lists repository files matching LFS patterns, for the
  * tracking preset previews.
  */
-export function GetLfsPatternMatches(repoPath: string, patterns: string[] | null, limit: number): $CancellablePromise<git$0.LfsPatternMatches> {
-    return $Call.ByID(1902623093, repoPath, patterns, limit);
+export function GetLfsPatternMatches(repoPath: string, patterns: string[], limit: number): $CancellablePromise<git$0.LfsPatternMatches> {
+    return $Call.ByID(1902623093, repoPath, patterns, limit).then(($result: any) => {
+        return $$createType7($result);
+    });
 }
 
 /**
  * GetLfsRepoState returns the Git LFS state of the repository at repoPath.
  */
 export function GetLfsRepoState(repoPath: string): $CancellablePromise<git$0.LfsRepoState> {
-    return $Call.ByID(4070517771, repoPath);
+    return $Call.ByID(4070517771, repoPath).then(($result: any) => {
+        return $$createType8($result);
+    });
 }
 
 /**
@@ -188,29 +206,37 @@ export function GetOS(): $CancellablePromise<string> {
 /**
  * GetRecentRepos returns the list of recently opened repository paths.
  */
-export function GetRecentRepos(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(2960567177);
+export function GetRecentRepos(): $CancellablePromise<string[]> {
+    return $Call.ByID(2960567177).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetRefs returns HEAD, the current branch and all branches and tags.
  */
 export function GetRefs(repoPath: string): $CancellablePromise<git$0.RefsInfo> {
-    return $Call.ByID(1310663585, repoPath);
+    return $Call.ByID(1310663585, repoPath).then(($result: any) => {
+        return $$createType9($result);
+    });
 }
 
 /**
  * GetRemotes returns the configured remotes with their URLs.
  */
-export function GetRemotes(repoPath: string): $CancellablePromise<git$0.Remote[] | null> {
-    return $Call.ByID(1391358194, repoPath);
+export function GetRemotes(repoPath: string): $CancellablePromise<git$0.Remote[]> {
+    return $Call.ByID(1391358194, repoPath).then(($result: any) => {
+        return $$createType11($result);
+    });
 }
 
 /**
  * GetRepoConfigFiles returns editable Git configuration files (.gitignore, .gitattributes, etc.) and whether each exists.
  */
-export function GetRepoConfigFiles(repoPath: string): $CancellablePromise<git$0.RepoConfigFile[] | null> {
-    return $Call.ByID(3331855592, repoPath);
+export function GetRepoConfigFiles(repoPath: string): $CancellablePromise<git$0.RepoConfigFile[]> {
+    return $Call.ByID(3331855592, repoPath).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 /**
@@ -224,14 +250,18 @@ export function GetRepoPathCount(repoPath: string): $CancellablePromise<number> 
  * GetRewordInfo reports whether the message of a commit can be edited and what that affects.
  */
 export function GetRewordInfo(repoPath: string, hash: string): $CancellablePromise<git$0.RewordInfo> {
-    return $Call.ByID(2628800898, repoPath, hash);
+    return $Call.ByID(2628800898, repoPath, hash).then(($result: any) => {
+        return $$createType14($result);
+    });
 }
 
 /**
  * GetSession returns the saved tab layout from the previous run.
  */
 export function GetSession(): $CancellablePromise<session$0.State> {
-    return $Call.ByID(2809036305);
+    return $Call.ByID(2809036305).then(($result: any) => {
+        return $$createType15($result);
+    });
 }
 
 /**
@@ -244,15 +274,28 @@ export function GetStashFileDiff(repoPath: string, hash: string, file: string, u
 /**
  * GetStashFiles lists the files a stash changes; untracked ones have status "?".
  */
-export function GetStashFiles(repoPath: string, hash: string): $CancellablePromise<git$0.CommitFile[] | null> {
-    return $Call.ByID(3869766735, repoPath, hash);
+export function GetStashFiles(repoPath: string, hash: string): $CancellablePromise<git$0.CommitFile[]> {
+    return $Call.ByID(3869766735, repoPath, hash).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
+ * GetUndoState returns the persisted undo/redo timeline for the checkout at repoPath.
+ */
+export function GetUndoState(repoPath: string): $CancellablePromise<git$0.UndoState> {
+    return $Call.ByID(3897651074, repoPath).then(($result: any) => {
+        return $$createType16($result);
+    });
 }
 
 /**
  * GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
  */
 export function GetWorkingStatus(repoPath: string): $CancellablePromise<git$0.WorkingStatus> {
-    return $Call.ByID(1456741040, repoPath);
+    return $Call.ByID(1456741040, repoPath).then(($result: any) => {
+        return $$createType17($result);
+    });
 }
 
 /**
@@ -265,7 +308,7 @@ export function LfsInitRepo(repoPath: string, skipSmudge: boolean): $Cancellable
 /**
  * LfsOffloadFiles replaces downloaded LFS files in the working tree with pointers.
  */
-export function LfsOffloadFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
+export function LfsOffloadFiles(repoPath: string, paths: string[]): $CancellablePromise<void> {
     return $Call.ByID(1826987320, repoPath, paths);
 }
 
@@ -273,13 +316,15 @@ export function LfsOffloadFiles(repoPath: string, paths: string[] | null): $Canc
  * LfsPrune removes old and unreferenced local LFS objects.
  */
 export function LfsPrune(repoPath: string, dryRun: boolean): $CancellablePromise<git$0.LfsPruneResult> {
-    return $Call.ByID(622231628, repoPath, dryRun);
+    return $Call.ByID(622231628, repoPath, dryRun).then(($result: any) => {
+        return $$createType18($result);
+    });
 }
 
 /**
  * LfsPull downloads LFS objects for the given paths (all when empty).
  */
-export function LfsPull(repoPath: string, remote: string, includePaths: string[] | null): $CancellablePromise<string> {
+export function LfsPull(repoPath: string, remote: string, includePaths: string[]): $CancellablePromise<string> {
     return $Call.ByID(902650275, repoPath, remote, includePaths);
 }
 
@@ -293,7 +338,7 @@ export function LfsPush(repoPath: string, remote: string): $CancellablePromise<s
 /**
  * LfsTrackPatterns adds LFS tracking patterns to .gitattributes.
  */
-export function LfsTrackPatterns(repoPath: string, patterns: string[] | null): $CancellablePromise<void> {
+export function LfsTrackPatterns(repoPath: string, patterns: string[]): $CancellablePromise<void> {
     return $Call.ByID(963578168, repoPath, patterns);
 }
 
@@ -307,22 +352,28 @@ export function LfsUntrackPattern(repoPath: string, pattern: string): $Cancellab
 /**
  * ListRemotes returns the configured remote names for the repository at repoPath.
  */
-export function ListRemotes(repoPath: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(2290322204, repoPath);
+export function ListRemotes(repoPath: string): $CancellablePromise<string[]> {
+    return $Call.ByID(2290322204, repoPath).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ListStashes returns all stashes, newest first.
  */
-export function ListStashes(repoPath: string): $CancellablePromise<git$0.StashEntry[] | null> {
-    return $Call.ByID(2068009190, repoPath);
+export function ListStashes(repoPath: string): $CancellablePromise<git$0.StashEntry[]> {
+    return $Call.ByID(2068009190, repoPath).then(($result: any) => {
+        return $$createType20($result);
+    });
 }
 
 /**
  * ListWorktrees returns every worktree of the repository, the main one first.
  */
-export function ListWorktrees(repoPath: string): $CancellablePromise<git$0.Worktree[] | null> {
-    return $Call.ByID(1126437789, repoPath);
+export function ListWorktrees(repoPath: string): $CancellablePromise<git$0.Worktree[]> {
+    return $Call.ByID(1126437789, repoPath).then(($result: any) => {
+        return $$createType22($result);
+    });
 }
 
 /**
@@ -350,8 +401,10 @@ export function PushRepo(repoPath: string, remote: string): $CancellablePromise<
 /**
  * QueryRepoSuggestions searches the repository's full file/directory/glob index for query.
  */
-export function QueryRepoSuggestions(repoPath: string, query: string): $CancellablePromise<git$0.PathSuggestion[] | null> {
-    return $Call.ByID(1381218592, repoPath, query);
+export function QueryRepoSuggestions(repoPath: string, query: string): $CancellablePromise<git$0.PathSuggestion[]> {
+    return $Call.ByID(1381218592, repoPath, query).then(($result: any) => {
+        return $$createType24($result);
+    });
 }
 
 /**
@@ -359,6 +412,16 @@ export function QueryRepoSuggestions(repoPath: string, query: string): $Cancella
  */
 export function ReadRepoConfigFile(repoPath: string, fileName: string): $CancellablePromise<string> {
     return $Call.ByID(2847950833, repoPath, fileName);
+}
+
+/**
+ * Redo re-applies the most recently undone operation, with the same dirty-work
+ * confirmation contract as Undo.
+ */
+export function Redo(repoPath: string, force: boolean): $CancellablePromise<git$0.UndoResult> {
+    return $Call.ByID(2589685945, repoPath, force).then(($result: any) => {
+        return $$createType25($result);
+    });
 }
 
 /**
@@ -433,7 +496,7 @@ export function StageAll(repoPath: string): $CancellablePromise<void> {
 /**
  * StageFiles stages the given paths.
  */
-export function StageFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
+export function StageFiles(repoPath: string, paths: string[]): $CancellablePromise<void> {
     return $Call.ByID(3980930040, repoPath, paths);
 }
 
@@ -474,6 +537,28 @@ export function SwitchBranch(repoPath: string, name: string, remote: boolean): $
 }
 
 /**
+ * SyncUndoBaseline detects Git ref changes made outside GitGummy (for example
+ * in an external terminal) and turns them into an external undo entry. It is
+ * called when a repository is opened and when the window regains focus.
+ */
+export function SyncUndoBaseline(repoPath: string): $CancellablePromise<git$0.UndoState> {
+    return $Call.ByID(2548892815, repoPath).then(($result: any) => {
+        return $$createType16($result);
+    });
+}
+
+/**
+ * Undo restores the repository to the state before the most recent operation.
+ * When newer unsaved edits would be overwritten it returns NeedsConfirm=true
+ * with the conflicting paths instead of changing anything.
+ */
+export function Undo(repoPath: string, force: boolean): $CancellablePromise<git$0.UndoResult> {
+    return $Call.ByID(2554715551, repoPath, force).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
  * UnstageAll empties the staging area.
  */
 export function UnstageAll(repoPath: string): $CancellablePromise<void> {
@@ -483,7 +568,7 @@ export function UnstageAll(repoPath: string): $CancellablePromise<void> {
 /**
  * UnstageFiles unstages the given paths, keeping the working tree changes.
  */
-export function UnstageFiles(repoPath: string, paths: string[] | null): $CancellablePromise<void> {
+export function UnstageFiles(repoPath: string, paths: string[]): $CancellablePromise<void> {
     return $Call.ByID(3894239475, repoPath, paths);
 }
 
@@ -493,3 +578,31 @@ export function UnstageFiles(repoPath: string, paths: string[] | null): $Cancell
 export function WriteRepoConfigFile(repoPath: string, fileName: string, content: string): $CancellablePromise<void> {
     return $Call.ByID(1832608944, repoPath, fileName, content);
 }
+
+// Private type creation functions
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);
+const $$createType2 = git$0.CommitFile.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = git$0.ConflictFileDetail.createFrom;
+const $$createType5 = git$0.ConflictState.createFrom;
+const $$createType6 = git$0.LfsGlobalConfig.createFrom;
+const $$createType7 = git$0.LfsPatternMatches.createFrom;
+const $$createType8 = git$0.LfsRepoState.createFrom;
+const $$createType9 = git$0.RefsInfo.createFrom;
+const $$createType10 = git$0.Remote.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = git$0.RepoConfigFile.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = git$0.RewordInfo.createFrom;
+const $$createType15 = session$0.State.createFrom;
+const $$createType16 = git$0.UndoState.createFrom;
+const $$createType17 = git$0.WorkingStatus.createFrom;
+const $$createType18 = git$0.LfsPruneResult.createFrom;
+const $$createType19 = git$0.StashEntry.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = git$0.Worktree.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = git$0.PathSuggestion.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = git$0.UndoResult.createFrom;

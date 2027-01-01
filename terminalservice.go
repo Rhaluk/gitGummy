@@ -6,17 +6,21 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"gitgummy/internal/git"
 
 	"github.com/creack/pty"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
-	terminalOutputEvent = "terminal:output"
-	terminalExitEvent   = "terminal:exit"
+	terminalOutputEvent      = "terminal:output"
+	terminalExitEvent        = "terminal:exit"
+	terminalCommandDoneEvent = "terminal:command-done"
 )
 
 // TerminalOutput is one chunk of shell output. Data is base64: raw bytes may
@@ -26,10 +30,31 @@ type TerminalOutput struct {
 	Data string `json:"data"`
 }
 
+// TerminalCommandDone is emitted when a command run in a terminal finishes
+// and its checkpoint has been captured. Recorded reports whether the command
+// changed the repository and became an undo entry.
+type TerminalCommandDone struct {
+	ID       string `json:"id"`
+	Dir      string `json:"dir"`
+	Command  string `json:"command"`
+	ExitCode int    `json:"exitCode"`
+	Recorded bool   `json:"recorded"`
+	Label    string `json:"label,omitempty"`
+}
+
 type terminalSession struct {
 	ptmx *os.File
 	cmd  *exec.Cmd
+	ack  *os.File      // write end of the checkpoint handshake pipe; nil without hooks
 	done chan struct{} // closed once the shell has exited
+}
+
+// terminalActiveCommand is the command line announced by 133;C whose "before"
+// checkpoint is being kept until its 133;D arrives.
+type terminalActiveCommand struct {
+	command   string
+	before    git.RepoCheckpoint
+	hasBefore bool
 }
 
 // How long a shell gets to end its jobs after SIGHUP before it is killed.
@@ -42,6 +67,10 @@ type TerminalService struct {
 	mu       sync.Mutex
 	sessions map[string]*terminalSession
 	tokenFn  func() string
+
+	// commandDone, when set (tests), is called after the Wails event for every
+	// finished command. It is called after the checkpoint has been recorded.
+	commandDone func(TerminalCommandDone)
 }
 
 // Start launches the user's shell in dir as session id, replacing a running
@@ -60,22 +89,42 @@ func (t *TerminalService) Start(id, dir string, cols, rows int) error {
 	if shell == "" {
 		shell = "/bin/zsh"
 	}
-	cmd := exec.Command(shell, "-l")
+	args, hookEnv, hooks := shellLaunchArgs(shell)
+	cmd := exec.Command(shell, args...)
 	cmd.Dir = dir
 	env := append(os.Environ(), "TERM=xterm-256color")
+	env = append(env, hookEnv...)
 	if t.tokenFn != nil && os.Getenv("GH_TOKEN") == "" {
 		if tok := t.tokenFn(); tok != "" {
 			env = append(env, "GH_TOKEN="+tok)
 		}
 	}
+
+	// The hooks wait for a newline on this pipe before running a command, so
+	// the "before" checkpoint is always captured before the command can change
+	// the repository. The child inherits the read end as fd 3.
+	var ackRead, ackWrite *os.File
+	if hooks {
+		if r, w, err := os.Pipe(); err == nil {
+			ackRead, ackWrite = r, w
+			cmd.ExtraFiles = []*os.File{ackRead}
+			env = append(env, fmt.Sprintf("%s=%d", shellAckFDEnv, shellAckFD))
+		}
+	}
 	cmd.Env = env
 
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if ackRead != nil {
+		_ = ackRead.Close()
+	}
 	if err != nil {
+		if ackWrite != nil {
+			_ = ackWrite.Close()
+		}
 		return fmt.Errorf("failed to start shell: %w", err)
 	}
 
-	s := &terminalSession{ptmx: ptmx, cmd: cmd, done: make(chan struct{})}
+	s := &terminalSession{ptmx: ptmx, cmd: cmd, ack: ackWrite, done: make(chan struct{})}
 	t.mu.Lock()
 	if t.sessions == nil {
 		t.sessions = map[string]*terminalSession{}
@@ -88,6 +137,13 @@ func (t *TerminalService) Start(id, dir string, cols, rows int) error {
 }
 
 func (t *TerminalService) pump(id string, s *terminalSession) {
+	defer func() {
+		if s.ack != nil {
+			_ = s.ack.Close()
+			s.ack = nil
+		}
+	}()
+
 	readDone := make(chan struct{})
 	go func() {
 		_ = s.cmd.Wait()
@@ -102,15 +158,56 @@ func (t *TerminalService) pump(id string, s *terminalSession) {
 		}
 	}()
 
+	scanner := &oscScanner{}
+	var active *terminalActiveCommand
+
+	// handleChunk runs the scanner over PTY bytes, forwards only the visible
+	// output, and turns command markers into checkpoints/undo entries.
+	handleChunk := func(data []byte) {
+		visible, events := scanner.Feed(data)
+		emitTerminalOutput(id, visible)
+		for _, ev := range events {
+			switch ev.Kind {
+			case oscCommandStart:
+				// A command can only start when none is active (the scanner
+				// ignores nested C markers).
+				active = &terminalActiveCommand{command: ev.Command}
+				if before, err := git.CaptureCheckpoint(s.cmd.Dir); err == nil {
+					active.before = before
+					active.hasBefore = true
+				}
+				// On failure (for example a non-git directory) the command is
+				// still tracked for its callback, but nothing is recorded.
+			case oscCommandDone:
+				if active == nil {
+					continue
+				}
+				finished := active
+				active = nil
+				t.finishTerminalCommand(id, s.cmd.Dir, finished, ev.ExitCode)
+			}
+		}
+		// Release shells waiting on the checkpoint handshake only after the
+		// start events above have captured their "before" checkpoints.
+		if n := scanner.TakeAckRequests(); n > 0 && s.ack != nil {
+			for i := 0; i < n; i++ {
+				if _, err := s.ack.Write([]byte("\n")); err != nil {
+					break
+				}
+			}
+		}
+	}
+
 	buf := make([]byte, 8192)
 	for {
 		n, err := s.ptmx.Read(buf)
 		if n > 0 {
-			if app := application.Get(); app != nil {
-				app.Event.Emit(terminalOutputEvent, TerminalOutput{ID: id, Data: base64.StdEncoding.EncodeToString(buf[:n])})
-			}
+			handleChunk(buf[:n])
 		}
 		if err != nil {
+			// End of stream: release any held partial text as visible output.
+			visible, _ := scanner.Flush()
+			emitTerminalOutput(id, visible)
 			break
 		}
 	}
@@ -130,6 +227,52 @@ func (t *TerminalService) pump(id string, s *terminalSession) {
 		if app := application.Get(); app != nil {
 			app.Event.Emit(terminalExitEvent, id)
 		}
+	}
+}
+
+// finishTerminalCommand captures the "after" checkpoint, records the command
+// as a terminal undo action when both checkpoints are available, and reports
+// the result as an event and (for tests) the commandDone callback.
+func (t *TerminalService) finishTerminalCommand(id, dir string, active *terminalActiveCommand, exitCode int) {
+	cmdText := strings.TrimSpace(active.command)
+	label := "Terminal: " + cmdText
+	if cmdText == "" {
+		label = "Terminal: command"
+	}
+
+	recorded := false
+	if active.hasBefore {
+		if after, err := git.CaptureCheckpoint(dir); err == nil {
+			if ok, err := git.RecordAction(dir, git.UndoSourceTerminal, label, active.before, after); err == nil {
+				recorded = ok
+			}
+		}
+	}
+
+	payload := TerminalCommandDone{
+		ID:       id,
+		Dir:      dir,
+		Command:  active.command,
+		ExitCode: exitCode,
+		Recorded: recorded,
+		Label:    label,
+	}
+	if app := application.Get(); app != nil {
+		app.Event.Emit(terminalCommandDoneEvent, payload)
+	}
+	if fn := t.commandDone; fn != nil {
+		fn(payload)
+	}
+}
+
+// emitTerminalOutput sends one chunk of visible terminal output to the
+// frontend. Empty chunks are skipped.
+func emitTerminalOutput(id string, data []byte) {
+	if len(data) == 0 {
+		return
+	}
+	if app := application.Get(); app != nil {
+		app.Event.Emit(terminalOutputEvent, TerminalOutput{ID: id, Data: base64.StdEncoding.EncodeToString(data)})
 	}
 }
 
@@ -183,6 +326,9 @@ func (t *TerminalService) ServiceShutdown() error {
 		case <-time.After(terminalHangupGrace + time.Second):
 		}
 	}
+	// The startup shims are no longer needed once every shell has exited. A
+	// later Start recreates the directory.
+	cleanupShellIntegration()
 	return nil
 }
 

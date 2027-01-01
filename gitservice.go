@@ -2,6 +2,8 @@ package main
 
 import (
 	"runtime"
+	"strings"
+	"sync"
 
 	"gitgummy/internal/git"
 	"gitgummy/internal/recent"
@@ -14,6 +16,10 @@ type GitService struct {
 	recentStore  *recent.Store
 	recentMenu   *application.Menu
 	sessionStore *session.Store
+
+	// undoMu serializes UI mutations so their before/after checkpoints never
+	// interleave with another UI action's capture.
+	undoMu sync.Mutex
 }
 
 func NewGitService(store *recent.Store, sessions *session.Store) *GitService {
@@ -74,27 +80,41 @@ func (s *GitService) GetCommitFileDiff(repoPath, hash, file string) (string, err
 // Commit commits the staged changes (all changes first, with stageAll), or
 // amends the last commit with them when amend is set.
 func (s *GitService) Commit(repoPath, summary, description string, amend, stageAll bool) (string, error) {
-	return git.Commit(repoPath, summary, description, amend, stageAll)
+	label := "Commit: " + undoLabelText(summary)
+	if amend {
+		label = "Amend commit: " + undoLabelText(summary)
+	}
+	return s.undoableString(repoPath, label, func() (string, error) {
+		return git.Commit(repoPath, summary, description, amend, stageAll)
+	})
 }
 
 // StageFiles stages the given paths.
 func (s *GitService) StageFiles(repoPath string, paths []string) error {
-	return git.StageFiles(repoPath, paths)
+	return s.undoable(repoPath, "Stage files", func() error {
+		return git.StageFiles(repoPath, paths)
+	})
 }
 
 // UnstageFiles unstages the given paths, keeping the working tree changes.
 func (s *GitService) UnstageFiles(repoPath string, paths []string) error {
-	return git.UnstageFiles(repoPath, paths)
+	return s.undoable(repoPath, "Unstage files", func() error {
+		return git.UnstageFiles(repoPath, paths)
+	})
 }
 
 // StageAll stages every change, untracked files included.
 func (s *GitService) StageAll(repoPath string) error {
-	return git.StageAll(repoPath)
+	return s.undoable(repoPath, "Stage all changes", func() error {
+		return git.StageAll(repoPath)
+	})
 }
 
 // UnstageAll empties the staging area.
 func (s *GitService) UnstageAll(repoPath string) error {
-	return git.UnstageAll(repoPath)
+	return s.undoable(repoPath, "Unstage all changes", func() error {
+		return git.UnstageAll(repoPath)
+	})
 }
 
 // GetRewordInfo reports whether the message of a commit can be edited and what that affects.
@@ -104,32 +124,44 @@ func (s *GitService) GetRewordInfo(repoPath, hash string) (git.RewordInfo, error
 
 // RewordCommit changes the message of a commit on the current branch and returns its new hash.
 func (s *GitService) RewordCommit(repoPath, hash, message string) (string, error) {
-	return git.RewordCommit(repoPath, hash, message)
+	return s.undoableString(repoPath, "Reword commit: "+shortUndoHash(hash), func() (string, error) {
+		return git.RewordCommit(repoPath, hash, message)
+	})
 }
 
 // CreateBranch creates a branch at start ("" for HEAD), optionally switching to it.
 func (s *GitService) CreateBranch(repoPath, name, start string, checkout bool) error {
-	return git.CreateBranch(repoPath, name, start, checkout)
+	return s.undoable(repoPath, "Create branch "+strings.TrimSpace(name), func() error {
+		return git.CreateBranch(repoPath, name, start, checkout)
+	})
 }
 
 // Stash stashes all uncommitted changes, untracked files included.
 func (s *GitService) Stash(repoPath, message string) (string, error) {
-	return git.Stash(repoPath, message)
+	return s.undoableString(repoPath, "Stash changes", func() (string, error) {
+		return git.Stash(repoPath, message)
+	})
 }
 
 // StashPop applies and drops the stash with this hash ("" for the latest).
 func (s *GitService) StashPop(repoPath, hash string) (string, error) {
-	return git.StashPop(repoPath, hash)
+	return s.undoableString(repoPath, "Stash pop", func() (string, error) {
+		return git.StashPop(repoPath, hash)
+	})
 }
 
 // StashApply applies the stash with this hash and keeps it.
 func (s *GitService) StashApply(repoPath, hash string) (string, error) {
-	return git.StashApply(repoPath, hash)
+	return s.undoableString(repoPath, "Stash apply", func() (string, error) {
+		return git.StashApply(repoPath, hash)
+	})
 }
 
 // StashDrop deletes the stash with this hash.
 func (s *GitService) StashDrop(repoPath, hash string) (string, error) {
-	return git.StashDrop(repoPath, hash)
+	return s.undoableString(repoPath, "Stash drop", func() (string, error) {
+		return git.StashDrop(repoPath, hash)
+	})
 }
 
 // ListStashes returns all stashes, newest first.
@@ -150,7 +182,9 @@ func (s *GitService) GetStashFileDiff(repoPath, hash, file string, untracked boo
 // SwitchBranch checks out a local branch, or the local branch of a remote one
 // (creating it to track the remote if needed).
 func (s *GitService) SwitchBranch(repoPath, name string, remote bool) error {
-	return git.SwitchBranch(repoPath, name, remote)
+	return s.undoable(repoPath, "Switch branch "+strings.TrimSpace(name), func() error {
+		return git.SwitchBranch(repoPath, name, remote)
+	})
 }
 
 // ListWorktrees returns every worktree of the repository, the main one first.
@@ -171,12 +205,16 @@ func (s *GitService) GetRemotes(repoPath string) ([]git.Remote, error) {
 
 // AddRemote adds a remote and fetches it.
 func (s *GitService) AddRemote(repoPath, name, url string) error {
-	return git.AddRemote(repoPath, name, url)
+	return s.undoable(repoPath, "Add remote "+strings.TrimSpace(name), func() error {
+		return git.AddRemote(repoPath, name, url)
+	})
 }
 
 // RemoveRemote deletes a remote and its remote-tracking branches.
 func (s *GitService) RemoveRemote(repoPath, name string) error {
-	return git.RemoveRemote(repoPath, name)
+	return s.undoable(repoPath, "Remove remote "+strings.TrimSpace(name), func() error {
+		return git.RemoveRemote(repoPath, name)
+	})
 }
 
 // FetchRemote fetches a remote, pruning branches deleted there.
@@ -186,17 +224,23 @@ func (s *GitService) FetchRemote(repoPath, name string) (string, error) {
 
 // DeleteBranch deletes a local branch; force deletes it even if unmerged.
 func (s *GitService) DeleteBranch(repoPath, name string, force bool) error {
-	return git.DeleteBranch(repoPath, name, force)
+	return s.undoable(repoPath, "Delete branch "+strings.TrimSpace(name), func() error {
+		return git.DeleteBranch(repoPath, name, force)
+	})
 }
 
 // CreateTag tags target ("" for HEAD); a message makes it an annotated tag.
 func (s *GitService) CreateTag(repoPath, name, target, message string) error {
-	return git.CreateTag(repoPath, name, target, message)
+	return s.undoable(repoPath, "Create tag "+strings.TrimSpace(name), func() error {
+		return git.CreateTag(repoPath, name, target, message)
+	})
 }
 
 // DeleteTag deletes a local tag.
 func (s *GitService) DeleteTag(repoPath, name string) error {
-	return git.DeleteTag(repoPath, name)
+	return s.undoable(repoPath, "Delete tag "+strings.TrimSpace(name), func() error {
+		return git.DeleteTag(repoPath, name)
+	})
 }
 
 // ListRemotes returns the configured remote names for the repository at repoPath.
@@ -206,7 +250,13 @@ func (s *GitService) ListRemotes(repoPath string) ([]string, error) {
 
 // PullRepo runs `git pull` (from the specified remote if non-empty) in repoPath.
 func (s *GitService) PullRepo(repoPath string, remote string) (string, error) {
-	return git.Pull(repoPath, remote)
+	label := "Pull"
+	if r := strings.TrimSpace(remote); r != "" {
+		label = "Pull from " + r
+	}
+	return s.undoableString(repoPath, label, func() (string, error) {
+		return git.Pull(repoPath, remote)
+	})
 }
 
 // PushRepo runs `git push` (to the specified remote if non-empty) in repoPath.
@@ -230,25 +280,33 @@ func (s *GitService) GetConflictFileDetail(repoPath, filePath string) (git.Confl
 // ResolveConflictSide takes the "ours" or "theirs" version of a conflicted
 // file and stages it as resolved.
 func (s *GitService) ResolveConflictSide(repoPath, filePath, side string) error {
-	return git.ResolveConflictSide(repoPath, filePath, side)
+	return s.undoable(repoPath, "Resolve conflict ("+side+"): "+filePath, func() error {
+		return git.ResolveConflictSide(repoPath, filePath, side)
+	})
 }
 
 // SaveConflictResolution writes hand-edited content to a conflicted file and
 // stages it as resolved.
 func (s *GitService) SaveConflictResolution(repoPath, filePath, content string) error {
-	return git.SaveConflictResolution(repoPath, filePath, content)
+	return s.undoable(repoPath, "Edit conflict resolution: "+filePath, func() error {
+		return git.SaveConflictResolution(repoPath, filePath, content)
+	})
 }
 
 // CompleteMerge finishes the in-progress merge, rebase or cherry-pick once
 // every conflict is resolved; it returns the command output.
 func (s *GitService) CompleteMerge(repoPath, message string) (string, error) {
-	return git.CompleteMerge(repoPath, message)
+	return s.undoableString(repoPath, "Complete merge", func() (string, error) {
+		return git.CompleteMerge(repoPath, message)
+	})
 }
 
 // AbortMerge cancels the in-progress merge, rebase or cherry-pick and returns
 // the branch to its state before the operation.
 func (s *GitService) AbortMerge(repoPath string) error {
-	return git.AbortMerge(repoPath)
+	return s.undoable(repoPath, "Abort merge", func() error {
+		return git.AbortMerge(repoPath)
+	})
 }
 
 // GetRepoConfigFiles returns editable Git configuration files (.gitignore, .gitattributes, etc.) and whether each exists.
@@ -263,7 +321,9 @@ func (s *GitService) ReadRepoConfigFile(repoPath, fileName string) (string, erro
 
 // WriteRepoConfigFile writes content to a supported repository configuration file.
 func (s *GitService) WriteRepoConfigFile(repoPath, fileName, content string) error {
-	return git.WriteRepoConfigFile(repoPath, fileName, content)
+	return s.undoable(repoPath, "Edit "+fileName, func() error {
+		return git.WriteRepoConfigFile(repoPath, fileName, content)
+	})
 }
 
 // QueryRepoSuggestions searches the repository's full file/directory/glob index for query.
@@ -347,12 +407,16 @@ func (s *GitService) LfsInitRepo(repoPath string, skipSmudge bool) error {
 
 // LfsTrackPatterns adds LFS tracking patterns to .gitattributes.
 func (s *GitService) LfsTrackPatterns(repoPath string, patterns []string) error {
-	return git.LfsTrackPatterns(repoPath, patterns)
+	return s.undoable(repoPath, "Track with Git LFS", func() error {
+		return git.LfsTrackPatterns(repoPath, patterns)
+	})
 }
 
 // LfsUntrackPattern removes an LFS tracking pattern from .gitattributes.
 func (s *GitService) LfsUntrackPattern(repoPath, pattern string) error {
-	return git.LfsUntrackPattern(repoPath, pattern)
+	return s.undoable(repoPath, "Untrack LFS pattern", func() error {
+		return git.LfsUntrackPattern(repoPath, pattern)
+	})
 }
 
 // LfsPull downloads LFS objects for the given paths (all when empty).
@@ -379,6 +443,77 @@ func (s *GitService) LfsPrune(repoPath string, dryRun bool) (git.LfsPruneResult,
 // tracking preset previews.
 func (s *GitService) GetLfsPatternMatches(repoPath string, patterns []string, limit int) (git.LfsPatternMatches, error) {
 	return git.GetLfsPatternMatches(repoPath, patterns, limit)
+}
+
+// GetUndoState returns the persisted undo/redo timeline for the checkout at repoPath.
+func (s *GitService) GetUndoState(repoPath string) (git.UndoState, error) {
+	return git.GetUndoState(repoPath)
+}
+
+// SyncUndoBaseline detects Git ref changes made outside GitGummy (for example
+// in an external terminal) and turns them into an external undo entry. It is
+// called when a repository is opened and when the window regains focus.
+func (s *GitService) SyncUndoBaseline(repoPath string) (git.UndoState, error) {
+	return git.SyncExternalChanges(repoPath)
+}
+
+// Undo restores the repository to the state before the most recent operation.
+// When newer unsaved edits would be overwritten it returns NeedsConfirm=true
+// with the conflicting paths instead of changing anything.
+func (s *GitService) Undo(repoPath string, force bool) (git.UndoResult, error) {
+	return git.Undo(repoPath, force)
+}
+
+// Redo re-applies the most recently undone operation, with the same dirty-work
+// confirmation contract as Undo.
+func (s *GitService) Redo(repoPath string, force bool) (git.UndoResult, error) {
+	return git.Redo(repoPath, force)
+}
+
+// undoable wraps a mutating UI action: capture before, run, capture after, and
+// record the operation if anything changed. Failed actions that still mutated
+// the repository (for example a conflicted pull) are recorded too.
+func (s *GitService) undoable(repoPath, label string, action func() error) error {
+	_, err := s.undoableString(repoPath, label, func() (string, error) {
+		return "", action()
+	})
+	return err
+}
+
+func (s *GitService) undoableString(repoPath, label string, action func() (string, error)) (string, error) {
+	repoPath = strings.TrimSpace(repoPath)
+	if repoPath == "" {
+		return action()
+	}
+	s.undoMu.Lock()
+	defer s.undoMu.Unlock()
+	before, captureErr := git.CaptureCheckpoint(repoPath)
+	out, actionErr := action()
+	if captureErr == nil {
+		if after, err := git.CaptureCheckpoint(repoPath); err == nil {
+			_, _ = git.RecordAction(repoPath, git.UndoSourceUI, label, before, after)
+		}
+	}
+	return out, actionErr
+}
+
+func undoLabelText(text string) string {
+	text = strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+	if len(text) > 72 {
+		text = text[:69] + "..."
+	}
+	if text == "" {
+		return "(no message)"
+	}
+	return text
+}
+
+func shortUndoHash(hash string) string {
+	hash = strings.TrimSpace(hash)
+	if len(hash) > 7 {
+		return hash[:7]
+	}
+	return hash
 }
 
 // SelectDirectory opens a native folder picker dialog and returns the selected directory path.
