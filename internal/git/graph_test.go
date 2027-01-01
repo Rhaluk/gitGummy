@@ -135,6 +135,15 @@ func TestGetCommitLogAllRefs(t *testing.T) {
 	if err != nil || msg != "main work\n\nbody is not in the log" {
 		t.Fatalf("message: %q, %v", msg, err)
 	}
+
+	mainWorkHash := lines[pos[run("rev-parse", "HEAD~1")]].hash
+	previews, err := GetCommitBodyPreviews(dir, []string{mainWorkHash, root})
+	if err != nil {
+		t.Fatalf("previews: %v", err)
+	}
+	if previews[mainWorkHash] != "body is not in the log" || previews[root] != "" {
+		t.Fatalf("unexpected previews: %+v", previews)
+	}
 }
 
 func TestGetCommitLogErrors(t *testing.T) {

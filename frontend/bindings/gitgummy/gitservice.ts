@@ -16,6 +16,14 @@ import * as session$0 from "./internal/session/models.js";
 import * as application$0 from "../github.com/wailsapp/wails/v3/pkg/application/models.js";
 
 /**
+ * AbortMerge cancels the in-progress merge, rebase or cherry-pick and returns
+ * the branch to its state before the operation.
+ */
+export function AbortMerge(repoPath: string): $CancellablePromise<void> {
+    return $Call.ByID(6565443, repoPath);
+}
+
+/**
  * AddRecentRepo records repoPath as recently opened and refreshes the macOS menu if present.
  */
 export function AddRecentRepo(repoPath: string): $CancellablePromise<string[] | null> {
@@ -42,6 +50,14 @@ export function ClearRecentRepos(): $CancellablePromise<string[] | null> {
  */
 export function Commit(repoPath: string, summary: string, description: string, amend: boolean, stageAll: boolean): $CancellablePromise<string> {
     return $Call.ByID(471482348, repoPath, summary, description, amend, stageAll);
+}
+
+/**
+ * CompleteMerge finishes the in-progress merge, rebase or cherry-pick once
+ * every conflict is resolved; it returns the command output.
+ */
+export function CompleteMerge(repoPath: string, message: string): $CancellablePromise<string> {
+    return $Call.ByID(4202278426, repoPath, message);
 }
 
 /**
@@ -80,6 +96,13 @@ export function FetchRemote(repoPath: string, name: string): $CancellablePromise
 }
 
 /**
+ * GetCommitBodyPreviews returns the first body preview line for a batch of commit hashes.
+ */
+export function GetCommitBodyPreviews(repoPath: string, hashes: string[] | null): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(3779063847, repoPath, hashes);
+}
+
+/**
  * GetCommitFileDiff returns the diff of one file in the commit hash.
  */
 export function GetCommitFileDiff(repoPath: string, hash: string, file: string): $CancellablePromise<string> {
@@ -106,6 +129,23 @@ export function GetCommitLog(repoPath: string, skip: number, limit: number): $Ca
  */
 export function GetCommitMessage(repoPath: string, hash: string): $CancellablePromise<string> {
     return $Call.ByID(3942689917, repoPath, hash);
+}
+
+/**
+ * GetConflictFileDetail returns the resolution data of one conflicted file:
+ * side metadata, text contents, the working copy and the Ours-vs-Theirs diff.
+ */
+export function GetConflictFileDetail(repoPath: string, filePath: string): $CancellablePromise<git$0.ConflictFileDetail> {
+    return $Call.ByID(1497215538, repoPath, filePath);
+}
+
+/**
+ * GetConflictState returns the merge/rebase/cherry-pick conflict state of
+ * repoPath: the operation, ours/theirs labels, the default merge message and
+ * every unmerged file with its sizes (never its content).
+ */
+export function GetConflictState(repoPath: string): $CancellablePromise<git$0.ConflictState> {
+    return $Call.ByID(1572000342, repoPath);
 }
 
 /**
@@ -336,10 +376,26 @@ export function RemoveRemote(repoPath: string, name: string): $CancellablePromis
 }
 
 /**
+ * ResolveConflictSide takes the "ours" or "theirs" version of a conflicted
+ * file and stages it as resolved.
+ */
+export function ResolveConflictSide(repoPath: string, filePath: string, side: string): $CancellablePromise<void> {
+    return $Call.ByID(1893185586, repoPath, filePath, side);
+}
+
+/**
  * RewordCommit changes the message of a commit on the current branch and returns its new hash.
  */
 export function RewordCommit(repoPath: string, hash: string, message: string): $CancellablePromise<string> {
     return $Call.ByID(430096429, repoPath, hash, message);
+}
+
+/**
+ * SaveConflictResolution writes hand-edited content to a conflicted file and
+ * stages it as resolved.
+ */
+export function SaveConflictResolution(repoPath: string, filePath: string, content: string): $CancellablePromise<void> {
+    return $Call.ByID(1423658464, repoPath, filePath, content);
 }
 
 /**

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setTheme } from "./lib/theme.svelte";
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitHubService, GitService } from "../bindings/gitgummy";
@@ -31,16 +32,23 @@
   import TerminalPanel from "./lib/layout/TerminalPanel.svelte";
   import RemotePickerModal from "./lib/layout/RemotePickerModal.svelte";
   import CommitPanel from "./lib/layout/CommitPanel.svelte";
-  import DiffTabView, { diffKey, type DiffSource } from "./lib/layout/DiffTabView.svelte";
+  import DiffTabView, {
+    diffKey,
+    diffSourceShortLabel,
+    diffSourceStatus,
+    type DiffSource,
+  } from "./lib/layout/DiffTabView.svelte";
   import RepoFileEditor from "./lib/layout/RepoFileEditor.svelte";
   import ReleasesView from "./lib/layout/ReleasesView.svelte";
   import LfsView from "./lib/layout/LfsView.svelte";
   import StashPanel from "./lib/layout/StashPanel.svelte";
-  import IconX from "~icons/lucide/x";
+  import MergeConflictsView from "./lib/layout/MergeConflictsView.svelte";
+  import WorkspaceTabs, { type WorkspaceTab } from "./lib/layout/WorkspaceTabs.svelte";
   import IconHistory from "~icons/lucide/history";
   import IconFileCog from "~icons/lucide/file-cog";
   import IconPackage from "~icons/lucide/package";
   import IconHardDrive from "~icons/lucide/hard-drive";
+  import IconGitMerge from "~icons/lucide/git-merge";
   import ChangesPanel from "./lib/layout/ChangesPanel.svelte";
   import GitHubAuthModal from "./lib/layout/GitHubAuthModal.svelte";
   import Splash from "./lib/layout/Splash.svelte";
@@ -120,6 +128,94 @@
   let lfsRevision = $state(0);
   let gitattributesRevision = $state(0);
 
+  // ---- Merge conflicts screen. ----
+  let conflictsOpen = $state(false);
+  let conflictFocusPath = $state("");
+  let conflictFocusSeq = $state(0);
+  // Set when a push was rejected because the remote is ahead: the error band
+  // then offers the one-click "Pull & Resolve" bridge.
+  let pushErrorAction = $state<{ label: string; run: () => void } | null>(null);
+  const conflictedCount = $derived(work?.conflicted ?? 0);
+  // True while a merge/rebase/cherry-pick is still waiting to be completed
+  // even after every conflicted file has been resolved and staged.
+  const conflictOperationActive = $derived(!!work?.operation && work.operation !== "unmerged");
+  const showConflictsTab = $derived(conflictsOpen || conflictedCount > 0 || conflictOperationActive);
+
+  function openConflicts(path = "") {
+    if (!repoPath) return;
+    conflictFocusPath = path;
+    if (path) conflictFocusSeq++;
+    conflictsOpen = true;
+    activeView = "conflicts";
+  }
+
+  function closeConflicts() {
+    conflictsOpen = false;
+    conflictFocusPath = "";
+    if (activeView === "conflicts") {
+      const fallbackCfg = configTabs[configTabs.length - 1];
+      activeView =
+        diffTabs[diffTabs.length - 1]?.key ??
+        (fallbackCfg ? `config:${fallbackCfg}` : releasesOpen ? "releases" : lfsOpen ? "lfs" : "history");
+    }
+  }
+
+  // Reload the graph and working status after a merge completed or aborted.
+  async function refreshAfterConflicts() {
+    const path = repoPath;
+    if (!path) return;
+    await loadGraph(path);
+    await refreshWork();
+  }
+
+  // A pull or stash pop that stopped on conflicts still changed the working
+  // tree: reload it and hand the user the conflicts screen instead of leaving
+  // a raw git error behind.
+  async function revealConflictsIfAny() {
+    const path = repoPath;
+    if (!path) return;
+    await loadGraph(path).catch(() => {});
+    await refreshWork();
+    if ((work?.conflicted ?? 0) > 0) openConflicts();
+  }
+
+  // Mirrors git.IsNonFastForwardError: a push rejected because the remote has
+  // commits the local branch lacks gets the Pull & Resolve bridge.
+  function isNonFastForwardMessage(msg: string): boolean {
+    const m = msg.toLowerCase();
+    return m.includes("non-fast-forward") || m.includes("fetch first") || m.includes("[rejected]");
+  }
+
+  // The push-rejected bridge: pull the remote changes; a clean merge pushes
+  // right away, conflicts open the Merge Conflicts screen.
+  async function pullAndResolve(remote: string) {
+    if (!repoPath || syncing) return;
+    const path = repoPath;
+    pushErrorAction = null;
+    syncing = true;
+    syncNote = `Pulling from ${remote}...`;
+    error = "";
+    try {
+      await GitService.PullRepo(path, remote);
+      syncNote = `Pushing to ${remote}...`;
+      await GitService.PushRepo(path, remote);
+      syncNote = `Pulled from ${remote} and pushed`;
+      recordActivity("success", `Pulled from ${remote} and pushed`);
+      await loadGraph(path);
+      await refreshWork();
+    } catch (err) {
+      syncNote = "";
+      const msg = err instanceof Error ? err.message : String(err);
+      error = msg;
+      recordActivity("error", "Pull & Resolve failed", { detail: msg });
+      await loadGraph(path).catch(() => {});
+      await refreshWork();
+      if ((work?.conflicted ?? 0) > 0) openConflicts();
+    } finally {
+      syncing = false;
+    }
+  }
+
   function openReleases() {
     if (!repoPath) return;
     releasesOpen = true;
@@ -198,6 +294,97 @@
     }
   }
 
+  const hasWorkspaceTabs = $derived(
+    releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0 || showConflictsTab,
+  );
+
+  const historyTab = $derived<WorkspaceTab>({
+    key: "history",
+    label: "History",
+    title: "Commit history",
+    icon: IconHistory,
+    active: activeView === "history",
+    onSelect: () => (activeView = "history"),
+  });
+
+  const auxiliaryViewTabs = $derived.by((): WorkspaceTab[] => {
+    const out: WorkspaceTab[] = [];
+    if (showConflictsTab) {
+      out.push({
+        key: "conflicts",
+        label: "Conflicts",
+        title: conflictedCount > 0 ? `${conflictedCount} merge conflicts to resolve` : "Merge conflicts",
+        icon: IconGitMerge,
+        iconClass: conflictedCount > 0 ? "text-amber-400" : "",
+        badge: conflictedCount > 0 ? conflictedCount.toLocaleString() : undefined,
+        badgeClass: conflictedCount > 0 ? "border-amber-400/30 bg-amber-400/10 text-amber-400" : undefined,
+        active: activeView === "conflicts",
+        onSelect: () => openConflicts(),
+        onClose: conflictedCount === 0 && !conflictOperationActive ? () => closeConflicts() : undefined,
+        closeTitle: "Close conflicts",
+      });
+    }
+    if (releasesOpen) {
+      out.push({
+        key: "releases",
+        label: "Releases",
+        title: "GitHub releases",
+        icon: IconPackage,
+        active: activeView === "releases",
+        onSelect: () => (activeView = "releases"),
+        onClose: closeReleases,
+        closeTitle: "Close releases",
+      });
+    }
+    if (lfsOpen) {
+      out.push({
+        key: "lfs",
+        label: "Git LFS",
+        title: "Git LFS manager",
+        icon: IconHardDrive,
+        active: activeView === "lfs",
+        onSelect: () => (activeView = "lfs"),
+        onClose: closeLfs,
+        closeTitle: "Close Git LFS",
+      });
+    }
+    return out;
+  });
+
+  const openFileTabs = $derived.by((): WorkspaceTab[] => {
+    const out: WorkspaceTab[] = [];
+    for (const fileName of configTabs) {
+      const key = `config:${fileName}`;
+      out.push({
+        key,
+        label: fileName,
+        title: fileName,
+        icon: IconFileCog,
+        active: activeView === key,
+        dirty: !!configDirty[fileName],
+        onSelect: () => (activeView = key),
+        onClose: () => closeConfigFile(fileName),
+        closeTitle: `Close ${fileName}`,
+      });
+    }
+    for (const t of diffTabs) {
+      const status = diffSourceStatus(t.source);
+      out.push({
+        key: t.key,
+        label: t.title,
+        title: `${t.source.path} · ${diffSourceShortLabel(t.source)}`,
+        filePath: t.source.path,
+        status: status || undefined,
+        sublabel: diffSourceShortLabel(t.source),
+        active: activeView === t.key,
+        onSelect: () => (activeView = t.key),
+        onClose: () => closeDiff(t.key),
+        closeTitle: `Close ${t.title}`,
+      });
+    }
+    return out;
+  });
+
   const commitByHash = $derived(new Map(commits.map((c) => [c.hash, c])));
   const selectedCommit = $derived(commitByHash.get(selectedHash));
   const refsByHash = $derived.by(() => {
@@ -242,6 +429,7 @@
 
   $effect(() => {
     saveSettings(settings);
+    setTheme(settings.theme);
   });
 
   function openSettings(tab: SettingsTab = "appearance") {
@@ -634,6 +822,9 @@
     releasesOpen = false;
     lfsOpen = false;
     activeView = "history";
+    conflictsOpen = false;
+    conflictFocusPath = "";
+    pushErrorAction = null;
     commits = [];
     work = null;
     remotes = [];
@@ -847,6 +1038,9 @@
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
       recordActivity("error", `Pull failed${pullRemote ? ` (${pullRemote})` : ""}`, { detail: error });
+      // A conflicted pull leaves the merge state in the working tree; surface
+      // the conflicts screen instead of only the raw git error.
+      await revealConflictsIfAny();
     } finally {
       syncing = false;
     }
@@ -876,6 +1070,8 @@
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
       recordActivity("error", note.replace(/\.\.\.$/, " failed"), { detail: error, repo: targetRepoName });
+      // Stash apply/pop can stop on conflicts; reveal the conflicts screen.
+      await revealConflictsIfAny();
       return false;
     } finally {
       syncing = false;
@@ -1041,6 +1237,7 @@
     syncing = true;
     syncNote = `Pushing to ${remote}...`;
     error = "";
+    pushErrorAction = null;
     try {
       const out = await GitService.PushRepo(repoPath, remote);
       const summary = out ? out.split("\n")[0] : `Pushed to ${remote}`;
@@ -1051,7 +1248,14 @@
     } catch (err) {
       syncNote = "";
       error = err instanceof Error ? err.message : String(err);
-      recordActivity("error", `Push to ${remote} failed`, { detail: error });
+      if (isNonFastForwardMessage(error)) {
+        // The remote has new changes: offer the Pull & Resolve bridge instead
+        // of a dead-end error.
+        pushErrorAction = { label: "Pull & Resolve", run: () => void pullAndResolve(remote) };
+        recordActivity("error", `Push to ${remote} rejected — the remote has new changes`, { detail: error });
+      } else {
+        recordActivity("error", `Push to ${remote} failed`, { detail: error });
+      }
     } finally {
       syncing = false;
     }
@@ -1187,6 +1391,8 @@
     onSignOutAllGitHub={() => void signOutAllGitHub()}
     onOpenGitHubProfile={(login) => void GitHubService.OpenGitHubURL(`https://github.com/${login}`)}
     onOpenSettings={() => openSettings("appearance")}
+    themeChoice={settings.theme}
+    onSelectTheme={(theme) => (settings = { ...settings, theme })}
     settingsShortcut={formatShortcut(settings.shortcuts.openSettings, isMac)}
     onRefreshNotifications={() => void refreshGitHubNotifications(true)}
     onOpenGitHubNotification={(item) => void openGitHubNotification(item)}
@@ -1255,80 +1461,8 @@
       onDeleteTag={deleteTag}
     />
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {#if releasesOpen || lfsOpen || diffTabs.length > 0 || configTabs.length > 0}
-        <div class="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-app-border bg-app-bg text-xs">
-          <button
-            class="flex shrink-0 items-center gap-1.5 border-r border-app-border px-3 {activeView === 'history'
-              ? 'bg-app-panel text-app-text'
-              : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            onclick={() => (activeView = "history")}
-          >
-            <IconHistory class="size-3.5" />History
-          </button>
-          {#if releasesOpen}
-            <div
-              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'releases'
-                ? 'bg-app-panel text-app-text'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            >
-              <button class="flex items-center gap-1.5" onclick={() => (activeView = "releases")}>
-                <IconPackage class="size-3.5 shrink-0 text-app-accent" />
-                <span>Releases</span>
-              </button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeReleases}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/if}
-          {#if lfsOpen}
-            <div
-              class="flex shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === 'lfs'
-                ? 'bg-app-panel text-app-text'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-            >
-              <button class="flex items-center gap-1.5" onclick={() => (activeView = "lfs")}>
-                <IconHardDrive class="size-3.5 shrink-0 text-app-accent" />
-                <span>Git LFS</span>
-              </button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={closeLfs}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/if}
-          {#each configTabs as fileName (fileName)}
-            {@const key = `config:${fileName}`}
-            <div
-              class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === key
-                ? 'bg-app-panel text-app-text'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-              title={fileName}
-            >
-              <button class="flex min-w-0 items-center gap-1.5 truncate font-mono" onclick={() => (activeView = key)}>
-                <IconFileCog class="size-3.5 shrink-0 text-app-accent" />
-                <span class="truncate">{fileName}</span>
-                {#if configDirty[fileName]}
-                  <span class="size-1.5 shrink-0 rounded-full bg-app-accent" title="Unsaved changes"></span>
-                {/if}
-              </button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={() => closeConfigFile(fileName)}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/each}
-          {#each diffTabs as t (t.key)}
-            <div
-              class="flex max-w-56 shrink-0 items-center gap-1.5 border-r border-app-border pr-1.5 pl-3 {activeView === t.key
-                ? 'bg-app-panel text-app-text'
-                : 'text-app-muted hover:bg-app-hover hover:text-app-text'}"
-              title={t.source.path}
-            >
-              <button class="min-w-0 truncate" onclick={() => (activeView = t.key)}>{t.title}</button>
-              <button class="rounded p-0.5 hover:bg-app-border" title="Close" onclick={() => closeDiff(t.key)}>
-                <IconX class="size-3" />
-              </button>
-            </div>
-          {/each}
-        </div>
+      {#if hasWorkspaceTabs}
+        <WorkspaceTabs home={historyTab} views={auxiliaryViewTabs} files={openFileTabs} />
       {/if}
       {#if repoPath && releasesOpen}
         <div class="min-h-0 min-w-0 flex-1 {activeView === 'releases' ? 'flex' : 'hidden'}">
@@ -1406,10 +1540,33 @@
           <DiffTabView {repoPath} source={activeDiff.source} {work} />
         {/key}
       {/if}
-      <div class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' || activeView === 'lfs' ? 'hidden' : 'flex'}">
+      {#if repoPath && conflictsOpen}
+        <div class="min-h-0 min-w-0 flex-1 {activeView === 'conflicts' ? 'flex' : 'hidden'}">
+          {#key repoPath}
+            <MergeConflictsView
+              {repoPath}
+              {isMac}
+              active={activeView === "conflicts"}
+              initialPath={conflictFocusPath}
+              focusSeq={conflictFocusSeq}
+              pushRemote={pushRemote || remotes[0] || ""}
+              onClose={closeConflicts}
+              onRefresh={refreshAfterConflicts}
+              onWorkChanged={refreshWork}
+              onActivity={(level, title, detail) => recordActivity(level, title, { detail })}
+            />
+          {/key}
+        </div>
+      {/if}
+      <div
+        class="min-h-0 min-w-0 flex-1 {activeDiff || activeConfigFile || activeView === 'releases' || activeView === 'lfs' || activeView === 'conflicts'
+          ? 'hidden'
+          : 'flex'}"
+      >
     {#key repoPath}
     <CommitList
       bind:this={commitList}
+      {repoPath}
       {commits}
       {refsByHash}
       head={refsInfo?.head ?? ""}
@@ -1417,6 +1574,8 @@
       {branch}
       {loading}
       {error}
+      errorActionLabel={pushErrorAction?.label ?? ""}
+      onErrorAction={pushErrorAction?.run}
       onOpen={openRepo}
       selected={changesOpen ? "wip" : selectedHash}
       onSelectWip={() => {
@@ -1429,9 +1588,9 @@
         selectedStash = "";
         selectedHash = hash;
       }}
-      showAvatars={!!githubStatus?.signedIn && settings.showGraphAvatars}
+      showAvatars={settings.showGraphAvatars}
       avatars={authorAvatars}
-      onNeedAvatars={requestCommitAvatars}
+      onNeedAvatars={githubStatus?.signedIn ? requestCommitAvatars : undefined}
     />
     {/key}
       </div>
@@ -1442,7 +1601,9 @@
         {work}
         onClose={() => (changesOpen = false)}
         activeKey={activeView}
-        onOpenFile={(path, area) => openDiff({ kind: "wip", path, area: area as "staged" | "unstaged" | "untracked" })}
+        onOpenFile={(path, area, status) =>
+          openDiff({ kind: "wip", path, area: area as "staged" | "unstaged" | "untracked", status })}
+        onOpenConflicts={openConflicts}
         onStatusChanged={refreshWork}
         onCommitted={afterCommit}
       />
@@ -1452,7 +1613,7 @@
           {repoPath}
           commit={selectedCommit}
           activeKey={activeView}
-          onOpenFile={(path) => openDiff({ kind: "commit", hash: selectedCommit.hash, path })}
+          onOpenFile={(path, status) => openDiff({ kind: "commit", hash: selectedCommit.hash, path, status })}
           onReworded={afterReword}
           onClose={() => (selectedHash = "")}
         />
@@ -1463,7 +1624,8 @@
         stash={selectedStashEntry}
         busy={syncing}
         activeKey={activeView}
-        onOpenFile={(path, untracked) => openDiff({ kind: "stash", hash: selectedStashEntry.hash, path, untracked })}
+        onOpenFile={(path, untracked, status) =>
+          openDiff({ kind: "stash", hash: selectedStashEntry.hash, path, untracked, status })}
         onApply={() => stashAction("apply", selectedStash)}
         onPop={() => stashAction("pop", selectedStash)}
         onDrop={() => stashAction("drop", selectedStash)}

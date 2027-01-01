@@ -59,7 +59,7 @@
 
         <button
           type="button"
-          class="shrink-0 rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+          class="shrink-0 rounded-md p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
           title="Dismiss"
           onclick={() => onDismiss(toast.id)}
         >

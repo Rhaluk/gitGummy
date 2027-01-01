@@ -41,7 +41,7 @@
   <div class="flex h-8 shrink-0 items-center gap-2 border-b border-app-border bg-app-bar px-3 text-xs text-app-muted">
     <IconTerminal class="size-3.5" />
     <span class="flex-1 truncate">Terminal - {active?.dir ?? ""}</span>
-    <button class="rounded p-1 hover:bg-app-hover hover:text-app-text" title="Close terminal (ends its shell)" onclick={onClose}>
+    <button class="rounded-md p-1 hover:bg-app-hover hover:text-app-text" title="Close terminal (ends its shell)" onclick={onClose}>
       <IconX class="size-3.5" />
     </button>
   </div>

@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"log"
+	"sync/atomic"
+	"time"
 
 	"gitgummy/internal/github"
 	"gitgummy/internal/recent"
@@ -43,17 +45,37 @@ func main() {
 		Title:          "GitGummy",
 		Width:          1200,
 		Height:         760,
+		Hidden:         true,
 		EnableFileDrop: true,
 		// No InvisibleTitleBarHeight: that native drag strip takes every click
 		// in it and ignores the page, so tabs could not be dragged. The title
 		// bar is marked draggable in CSS instead (--wails-draggable on .drag),
 		// with its tabs and buttons excluded (.no-drag).
 		Mac: application.MacWindow{
-			Backdrop: application.MacBackdropTranslucent,
+			// Combined with -tags private_mac_apis, MacBackdropTransparent disables
+			// WKWebView's opaque white drawsBackground layer; NSWindow's solid
+			// background colour is then synced to the user's active theme before Show().
+			Backdrop: application.MacBackdropTransparent,
 			TitleBar: application.MacTitleBarHiddenInset,
 		},
-		BackgroundColour: application.NewRGB(15, 17, 23),
+		BackgroundColour: application.NewRGB(0, 0, 0),
 		URL:              "/",
+	})
+
+	// Keep the window hidden until the frontend applies the saved theme colour to
+	// both CSS and NSWindow and mounts the splash screen, with a generous fallback
+	// timer so slow cold Vite dev-server startups never pop up an unstyled window.
+	var windowShown atomic.Bool
+	win.OnWindowEvent(events.Common.WindowShow, func(_ *application.WindowEvent) {
+		windowShown.Store(true)
+	})
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		win.SetBackgroundColour(application.NewRGB(0, 0, 0))
+		time.AfterFunc(5*time.Second, func() {
+			if !windowShown.Load() {
+				win.Show()
+			}
+		})
 	})
 
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {

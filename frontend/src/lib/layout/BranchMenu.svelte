@@ -88,7 +88,7 @@
       </button>
       {#if !current}
         <button
-          class="mr-1 rounded p-1 text-app-muted opacity-0 group-hover:opacity-100 hover:bg-app-border hover:text-app-text focus:opacity-100"
+          class="mr-1 rounded-md p-1 text-app-muted opacity-0 group-hover:opacity-100 hover:bg-app-border hover:text-app-text focus:opacity-100"
           title="Open in new tab"
           disabled={busy}
           onclick={() => onOpenTab(it.name, it.remote)}
@@ -100,13 +100,13 @@
   {/if}
 {/snippet}
 
-<div class="absolute top-full left-0 z-50 mt-1 flex max-h-[70vh] w-80 flex-col rounded border border-app-border bg-app-panel shadow-xl">
+<div class="absolute top-full left-0 z-50 mt-1 flex max-h-[70vh] w-80 flex-col rounded-md border border-app-border bg-app-panel shadow-xl">
   <div class="shrink-0 border-b border-app-border p-2">
     <input
       bind:this={input}
       bind:value={filter}
       onkeydown={onKey}
-      class="w-full rounded border border-app-border bg-app-bg px-2 py-1 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
+      class="w-full rounded-md border border-app-border bg-app-bg px-2 py-1 text-sm text-app-text outline-none placeholder:text-app-muted focus:border-app-accent"
       placeholder="Filter branches"
       spellcheck="false"
       autocomplete="off"

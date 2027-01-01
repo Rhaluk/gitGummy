@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theme } from "../theme.svelte";
   import { onMount } from "svelte";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
@@ -31,7 +32,7 @@
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: 5000,
-      theme: { background: "#1b1d23", foreground: "#d7dae0" },
+      theme: theme.current.terminal,
     });
     const f = new FitAddon();
     t.loadAddon(f);
@@ -93,6 +94,11 @@
     if (visible) {
       requestAnimationFrame(() => fit?.fit());
     }
+  });
+
+  $effect(() => {
+    const colors = theme.current.terminal;
+    if (term) term.options.theme = colors;
   });
 
   // Re-fit and focus when this tab's terminal is shown again.

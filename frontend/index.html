@@ -5,6 +5,56 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>GitGummy</title>
+    <script>
+      (() => {
+        const themes = {
+          dark: ["#000000", "dark"],
+          oceanic: ["#263238", "dark"],
+          darker: ["#212121", "dark"],
+          catppuccin: ["#303446", "dark"],
+          "deep-ocean": ["#0f111a", "dark"],
+          forest: ["#002626", "dark"],
+          space: ["#1b2240", "dark"],
+          "tokyo-night": ["#1a1b26", "dark"],
+          light: ["#ffffff", "light"],
+          lighter: ["#fafafa", "light"],
+          "sky-blue": ["#f5f5f5", "light"],
+          "sandy-beach": ["#fff8ed", "light"],
+        };
+        let id = "dark";
+        try {
+          const raw = localStorage.getItem("gitgummy.settings.v1");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.theme === "string") id = parsed.theme;
+          }
+        } catch {}
+        // Legacy "system" choices migrate once to the OS-matching GitGummy theme.
+        // After that a concrete theme is always stored, so there is no live OS
+        // preference change to follow.
+        const entry =
+          id === "system"
+            ? window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? themes.dark
+              : themes.light
+            : themes[id] || themes.dark;
+        const root = document.documentElement;
+        root.dataset.theme = entry[1];
+        root.style.setProperty("--color-app-bg", entry[0]);
+        root.style.backgroundColor = entry[0];
+        root.style.colorScheme = entry[1];
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background-color: var(--color-app-bg, #000000);
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>

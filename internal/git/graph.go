@@ -134,3 +134,69 @@ func GetCommitMessage(repoPath, hash string) (string, error) {
 	}
 	return strings.TrimSpace(out), nil
 }
+
+// GetCommitBodyPreviews returns the first non-empty body line (excluding
+// common Git trailers, truncated to 140 runes) for each requested commit hash.
+// Kept separate from GetCommitLog so 100k-commit histories remain compact while
+// visible rows in the viewport can show inline commit descriptions.
+func GetCommitBodyPreviews(repoPath string, hashes []string) (map[string]string, error) {
+	res := make(map[string]string, len(hashes))
+	if len(hashes) == 0 {
+		return res, nil
+	}
+	dir, err := repoDir(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	args := make([]string, 0, 5+len(hashes))
+	args = append(args, "-c", "log.showSignature=false", "log", "--no-walk", "--no-color", "--format=%H%x09%b%x00")
+	for _, h := range hashes {
+		if len(h) >= 7 && len(h) <= 64 && checkRev(h) == nil {
+			args = append(args, h)
+		}
+	}
+	if len(args) == 5 {
+		return res, nil
+	}
+	out, err := runGitRaw(dir, args...)
+	if err != nil {
+		return nil, repoErr(dir, err)
+	}
+	for _, rec := range strings.Split(out, "\x00") {
+		rec = strings.TrimLeft(rec, "\r\n")
+		if rec == "" {
+			continue
+		}
+		tab := strings.IndexByte(rec, '\t')
+		if tab <= 0 {
+			continue
+		}
+		hash := rec[:tab]
+		body := rec[tab+1:]
+		res[hash] = firstBodyPreviewLine(body)
+	}
+	return res, nil
+}
+
+func firstBodyPreviewLine(body string) string {
+	for _, raw := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if strings.HasPrefix(lower, "signed-off-by:") ||
+			strings.HasPrefix(lower, "co-authored-by:") ||
+			strings.HasPrefix(lower, "reviewed-by:") ||
+			strings.HasPrefix(lower, "tested-by:") ||
+			strings.HasPrefix(lower, "acked-by:") {
+			continue
+		}
+		runes := []rune(line)
+		if len(runes) > 140 {
+			return string(runes[:140]) + "…"
+		}
+		return line
+	}
+	return ""
+}

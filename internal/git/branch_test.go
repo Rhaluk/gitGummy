@@ -120,6 +120,9 @@ func TestMultipleStashes(t *testing.T) {
 	if err != nil || len(files) != 2 || files[0].Path != "a.txt" || files[0].Status != "M" || files[1].Path != "u.txt" || files[1].Status != "?" {
 		t.Fatalf("files: %+v, %v", files, err)
 	}
+	if files[0].Added != 1 || files[0].Deleted != 1 || files[1].Added != 1 || files[1].Deleted != 0 {
+		t.Fatalf("stash file stats: %+v", files)
+	}
 	if d, err := GetStashFileDiff(dir, second.Hash, "a.txt", false); err != nil || !strings.Contains(d, "+second") {
 		t.Fatalf("tracked diff: %q, %v", d, err)
 	}

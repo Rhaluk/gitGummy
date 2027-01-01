@@ -1,19 +1,124 @@
 @import "tailwindcss";
 
+/*
+ * Base colours: GitGummy's own dark theme, and its light one below. Every other
+ * theme lives in lib/themes.ts and overrides these variables on the root
+ * element, so components never branch on the theme.
+ * "accent" is for text and borders; "primary" is the same hue as a fill, with
+ * "on-primary" for labels on it.
+ */
 @theme {
-  --color-app-bg: #1b1d23;
-  --color-app-panel: #22252c;
-  --color-app-bar: #2a2d35;
-  --color-app-border: #33363f;
-  --color-app-hover: #30343d;
-  --color-app-text: #d7dae0;
-  --color-app-muted: #8a8f9a;
-  --color-app-accent: #3aa0d8;
+  --color-app-bg: #000000;
+  --color-app-panel: #0a0e0b;
+  --color-app-bar: #0f1511;
+  --color-app-raised: #0f1511;
+  --color-app-border: #232b25;
+  --color-app-hover: #1a211c;
+  --color-app-control: #1f1f1f;
+  --color-app-text: #f0f6fc;
+  --color-app-muted: #a4aea6;
+  --color-app-accent: #5fed83;
+  --color-app-accent-wash: #0d3024;
+  --color-app-primary: #08872b;
+  --color-app-on-primary: #ffffff;
+  --color-app-link: #a2daff;
+
+  /* Diff reader: semantic inks and row washes, overridden by every theme. */
+  --color-diff-add-bg: #071e15;
+  --color-diff-del-bg: #231010;
+  --color-diff-hunk-bg: #0e0f0f;
+  --color-diff-add-ink: #34d399;
+  --color-diff-del-ink: #f87171;
+  --color-diff-hunk-ink: #a4aea6;
+  --color-diff-lineno-ink: #a4aea6;
+
+  /* Semantic status colours for callouts, badges and switches. */
+  --color-app-success: #34d399;
+  --color-app-success-wash: #0b261d;
+  --color-app-success-border: #1e7a55;
+  --color-app-warning: #fbbf24;
+  --color-app-warning-wash: #2a1e08;
+  --color-app-warning-border: #8a6418;
+  --color-app-danger: #f87171;
+  --color-app-danger-wash: #2a1212;
+  --color-app-danger-border: #a84343;
+
+  --font-sans: "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Mona Sans Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --shadow-xl: 0 8px 24px rgb(0 0 0 / 0.55);
 }
 
-/* The UI is dark: draw native scrollbars and form controls dark too. */
 :root {
   color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-app-bg: #ffffff;
+  --color-app-panel: #f9fbf9;
+  --color-app-bar: #f2f5f3;
+  --color-app-raised: #ffffff;
+  --color-app-border: #d9e0db;
+  --color-app-hover: #eaeeeb;
+  --color-app-control: #f0f0f0;
+  --color-app-text: #1f2328;
+  --color-app-muted: #58635b;
+  --color-app-accent: #067a27;
+  --color-app-accent-wash: #ebf9f4;
+  --color-app-primary: #08872b;
+  --color-app-link: #0055d5;
+
+  --color-diff-add-bg: #e1f1e6;
+  --color-diff-del-bg: #f9e5e6;
+  --color-diff-hunk-bg: #f2f2f2;
+  --color-diff-add-ink: #077a27;
+  --color-diff-del-ink: #c9252c;
+  --color-diff-hunk-ink: #58635b;
+  --color-diff-lineno-ink: #58635b;
+
+  --color-app-success: #077a27;
+  --color-app-success-wash: #e8f6ec;
+  --color-app-success-border: #5e9e73;
+  --color-app-warning: #855100;
+  --color-app-warning-wash: #fdf3dc;
+  --color-app-warning-border: #b98828;
+  --color-app-danger: #b3161d;
+  --color-app-danger-wash: #fdecec;
+  --color-app-danger-border: #d17478;
+
+  --shadow-xl: 0 8px 24px rgb(31 35 40 / 0.14);
+
+  /*
+   * Status colours are written as palette classes (text-red-300, bg-amber-950/40)
+   * chosen for a dark ground. On white, the light shades become dark ink and the
+   * very dark shades become pale washes.
+   */
+  --color-red-100: #6e0f14;
+  --color-red-200: #8a1219;
+  --color-red-300: #b3161d;
+  --color-red-400: #c9252c;
+  --color-red-700: #f0a3a6;
+  --color-red-900: #f3c0c2;
+  --color-red-950: #fdecec;
+  --color-amber-50: #4a2c00;
+  --color-amber-100: #5c3700;
+  --color-amber-200: #6f4300;
+  --color-amber-300: #855100;
+  --color-amber-400: #9a6000;
+  --color-amber-700: #e0b866;
+  --color-amber-800: #ebcd8c;
+  --color-amber-900: #f6e2b3;
+  --color-amber-950: #fdf3dc;
+  --color-emerald-300: #0d6731;
+  --color-emerald-400: #08872b;
+  --color-emerald-950: #ebf9f4;
+  --color-sky-300: #0550ae;
+  --color-sky-400: #0055d5;
+  --color-purple-300: #6639ba;
+  --color-purple-400: #8250df;
+  --color-indigo-300: #3f43b5;
 }
 
 html,
@@ -24,7 +129,23 @@ body,
   padding: 0;
   overflow: hidden;
   user-select: none;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--color-app-bg);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-app-accent);
+  outline-offset: -2px;
+}
+
+/* Uppercase mono section label. */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-app-muted);
 }
 
 .drag {

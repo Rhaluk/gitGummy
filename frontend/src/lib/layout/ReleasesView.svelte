@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ResizeHandle from "./ResizeHandle.svelte";
+  import { panelWidth } from "../panelSize.svelte";
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
   import { GitHubService } from "../../../bindings/gitgummy";
@@ -445,7 +447,7 @@
       </p>
       <button
         type="button"
-        class="mt-1 inline-flex items-center gap-2 rounded bg-app-accent px-4 py-2 text-xs font-medium text-white hover:brightness-110"
+        class="mt-1 inline-flex items-center gap-2 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-app-on-primary hover:brightness-110"
         onclick={onOpenGitHubAuth}
       >
         <IconGitHub class="size-4" />
@@ -463,7 +465,11 @@
     </div>
   {:else}
     <!-- Left Column: Existing Releases List -->
-    <aside class="flex w-72 shrink-0 flex-col border-r border-app-border bg-app-panel">
+    <aside
+      class="relative flex w-72 max-w-1/2 shrink-0 flex-col border-r border-app-border bg-app-panel"
+      style={panelWidth("releases")}
+    >
+      <ResizeHandle id="releases" edge="right" label="release list" keep={320} />
       <div class="flex items-center justify-between gap-2 border-b border-app-border px-3 py-2.5">
         <div class="min-w-0">
           <div class="text-[10px] font-semibold tracking-wider text-app-muted uppercase">GitHub Releases</div>
@@ -472,7 +478,7 @@
         <div class="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            class="rounded p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+            class="rounded-md p-1.5 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
             title="Refresh releases"
             disabled={loading}
             onclick={() => void loadRepoReleases(repoPath, signedIn)}
@@ -481,7 +487,7 @@
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded bg-app-accent px-2.5 py-1 text-xs font-medium text-white hover:brightness-110"
+            class="inline-flex items-center gap-1 rounded-md bg-app-primary px-2.5 py-1 text-xs font-medium text-app-on-primary hover:brightness-110"
             onclick={() => {
               formError = "";
               mode = "create";
@@ -527,15 +533,15 @@
                 <div class="flex items-center justify-between gap-2">
                   <span class="truncate text-xs font-semibold text-app-text">{rel.name || rel.tagName}</span>
                   {#if rel.draft}
-                    <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                    <span class="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
                       Draft
                     </span>
                   {:else if rel.prerelease}
-                    <span class="shrink-0 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-medium text-purple-300">
+                    <span class="shrink-0 rounded-md bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-medium text-purple-300">
                       Pre-release
                     </span>
                   {:else if rel.id === latestPublishedId}
-                    <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                    <span class="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                       Latest
                     </span>
                   {/if}
@@ -561,7 +567,7 @@
     <div class="min-w-0 flex-1 overflow-y-auto p-6">
       <div class="mx-auto max-w-2xl space-y-5">
         {#if formError}
-          <div class="rounded border border-red-900 bg-red-950/40 px-3.5 py-2.5 text-xs break-words text-red-300">
+          <div class="rounded-md border border-red-900 bg-red-950/40 px-3.5 py-2.5 text-xs break-words text-red-300">
             {formError}
           </div>
         {/if}
@@ -590,7 +596,7 @@
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
                 <label for="rel-tag" class="block text-xs font-medium text-app-text">Tag version *</label>
-                <div class="flex items-center gap-2 rounded border border-app-border bg-app-panel px-2.5 py-1.5 focus-within:border-app-accent">
+                <div class="flex items-center gap-2 rounded-md border border-app-border bg-app-panel px-2.5 py-1.5 focus-within:border-app-accent">
                   <IconTag class="size-3.5 shrink-0 text-app-muted" />
                   <input
                     id="rel-tag"
@@ -608,7 +614,7 @@
                     {#each unreleasedLocalTags as t (t)}
                       <button
                         type="button"
-                        class="rounded border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[10px] text-app-text hover:border-app-accent hover:bg-app-hover"
+                        class="rounded-md border border-app-border bg-app-panel px-1.5 py-0.5 font-mono text-[10px] text-app-text hover:border-app-accent hover:bg-app-hover"
                         onclick={() => {
                           tagName = t;
                           if (!releaseTitle.trim()) releaseTitle = t;
@@ -627,7 +633,7 @@
                   id="rel-target"
                   bind:value={targetBranch}
                   disabled={submitting}
-                  class="w-full rounded border border-app-border bg-app-panel px-2.5 py-1.5 font-mono text-xs text-app-text outline-none focus:border-app-accent"
+                  class="w-full rounded-md border border-app-border bg-app-panel px-2.5 py-1.5 font-mono text-xs text-app-text outline-none focus:border-app-accent"
                 >
                   {#if localBranches.length === 0}
                     <option value={branch || "main"}>{branch || "main"}</option>
@@ -648,7 +654,7 @@
                 id="rel-title"
                 bind:value={releaseTitle}
                 disabled={submitting}
-                class="w-full rounded border border-app-border bg-app-panel px-3 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                class="w-full rounded-md border border-app-border bg-app-panel px-3 py-1.5 text-xs text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
                 placeholder={tagName.trim() ? `Release ${tagName.trim()}` : "Release v0.2.0"}
                 autocomplete="off"
               />
@@ -661,7 +667,7 @@
                 <button
                   type="button"
                   disabled={submitting || generatingNotes}
-                  class="inline-flex items-center gap-1 rounded border border-app-border bg-app-panel px-2 py-0.5 text-[11px] text-app-text hover:bg-app-hover disabled:opacity-45"
+                  class="inline-flex items-center gap-1 rounded-md border border-app-border bg-app-panel px-2 py-0.5 text-[11px] text-app-text hover:bg-app-hover disabled:opacity-45"
                   onclick={generateNotes}
                 >
                   <IconSparkles class="size-3 text-app-accent" />
@@ -672,7 +678,7 @@
                 id="rel-body"
                 bind:value={releaseNotes}
                 disabled={submitting}
-                class="h-32 w-full resize-y rounded border border-app-border bg-app-panel px-3 py-2 font-mono text-xs leading-relaxed text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
+                class="h-32 w-full resize-y rounded-md border border-app-border bg-app-panel px-3 py-2 font-mono text-xs leading-relaxed text-app-text outline-none placeholder:text-app-muted focus:border-app-accent select-text"
                 placeholder="Describe new features, fixes, and download instructions..."
               ></textarea>
             </div>
@@ -706,7 +712,7 @@
                 <button
                   type="button"
                   disabled={submitting}
-                  class="mt-1.5 inline-flex items-center gap-1.5 rounded border border-app-border bg-app-bg px-3 py-1.5 text-xs font-medium text-app-text hover:bg-app-hover disabled:opacity-45"
+                  class="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-bg px-3 py-1.5 text-xs font-medium text-app-text hover:bg-app-hover disabled:opacity-45"
                   onclick={browseForComposer}
                 >
                   <IconFolderOpen class="size-3.5" />
@@ -715,13 +721,13 @@
               </div>
 
               {#if queuedFiles.length > 0}
-                <div class="divide-y divide-app-border/70 rounded border border-app-border bg-app-panel">
+                <div class="divide-y divide-app-border/70 rounded-md border border-app-border bg-app-panel">
                   {#each queuedFiles as f (f.path)}
                     {@const pTag = platformTag(f.name)}
                     <div class="flex items-center justify-between gap-3 px-3 py-2">
                       <div class="flex min-w-0 items-center gap-2.5">
                         <IconHardDrive class="size-4 shrink-0 text-app-accent" />
-                        <span class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium {pTag.color}">
+                        <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium {pTag.color}">
                           {pTag.label}
                         </span>
                         <span class="truncate font-mono text-xs text-app-text" title={f.path}>{f.name}</span>
@@ -731,7 +737,7 @@
                         <button
                           type="button"
                           disabled={submitting}
-                          class="rounded p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
+                          class="rounded-md p-1 text-app-muted hover:bg-app-hover hover:text-app-text disabled:opacity-40"
                           title="Remove from queue"
                           onclick={() => removeQueuedFile(f.path)}
                         >
@@ -746,7 +752,7 @@
 
             <!-- Live Streaming Progress Bar -->
             {#if submitting && uploadProgress}
-              <div class="space-y-1.5 rounded border border-app-accent/40 bg-app-panel p-3">
+              <div class="space-y-1.5 rounded-md border border-app-accent/40 bg-app-panel p-3">
                 <div class="flex items-center justify-between gap-2 text-xs">
                   <span class="truncate font-mono text-app-text">
                     Uploading {uploadProgress.fileName} ({uploadProgress.fileIndex}/{uploadProgress.totalFiles})
@@ -757,7 +763,7 @@
                 </div>
                 <div class="h-2 w-full overflow-hidden rounded-full bg-app-bg">
                   <div
-                    class="h-full bg-app-accent transition-all duration-150"
+                    class="h-full bg-app-primary transition-all duration-150"
                     style="width: {uploadProgress.percent}%"
                   ></div>
                 </div>
@@ -791,7 +797,7 @@
               <button
                 type="submit"
                 disabled={submitting || !tagName.trim()}
-                class="inline-flex items-center gap-2 rounded bg-app-accent px-4 py-2 text-xs font-medium text-white hover:brightness-110 disabled:opacity-45"
+                class="inline-flex items-center gap-2 rounded-md bg-app-primary px-4 py-2 text-xs font-medium text-app-on-primary hover:brightness-110 disabled:opacity-45"
               >
                 <IconPackage class="size-4" />
                 <span>
@@ -813,17 +819,17 @@
               <div class="min-w-0 space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
                   <h2 class="text-lg font-semibold text-app-text">{selectedRelease.name || selectedRelease.tagName}</h2>
-                  <span class="inline-flex items-center gap-1 rounded border border-app-border bg-app-panel px-2 py-0.5 font-mono text-xs text-app-text">
+                  <span class="inline-flex items-center gap-1 rounded-md border border-app-border bg-app-panel px-2 py-0.5 font-mono text-xs text-app-text">
                     <IconTag class="size-3 text-app-accent" />{selectedRelease.tagName}
                   </span>
                   {#if selectedRelease.draft}
-                    <span class="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Draft</span>
+                    <span class="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Draft</span>
                   {:else if selectedRelease.prerelease}
-                    <span class="rounded bg-purple-500/15 px-2 py-0.5 text-xs font-medium text-purple-300">
+                    <span class="rounded-md bg-purple-500/15 px-2 py-0.5 text-xs font-medium text-purple-300">
                       Pre-release
                     </span>
                   {:else if selectedRelease.id === latestPublishedId}
-                    <span class="rounded bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">Latest</span>
+                    <span class="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">Latest</span>
                   {/if}
                 </div>
                 <div class="text-xs text-app-muted">
@@ -842,7 +848,7 @@
                   <button
                     type="button"
                     disabled={publishingDraft}
-                    class="inline-flex items-center gap-1.5 rounded bg-app-accent px-3 py-1.5 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50"
+                    class="inline-flex items-center gap-1.5 rounded-md bg-app-primary px-3 py-1.5 text-xs font-medium text-app-on-primary hover:brightness-110 disabled:opacity-50"
                     onclick={publishDraft}
                   >
                     <IconCheck class="size-3.5" />
@@ -852,7 +858,7 @@
                 {#if selectedRelease.htmlUrl}
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1.5 text-xs text-app-text hover:bg-app-hover"
+                    class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-panel px-2.5 py-1.5 text-xs text-app-text hover:bg-app-hover"
                     onclick={() => void GitHubService.OpenGitHubURL(selectedRelease!.htmlUrl)}
                   >
                     <span>GitHub</span>
@@ -877,7 +883,7 @@
             </div>
 
             {#if selectedRelease.body}
-              <div class="rounded border border-app-border bg-app-panel p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-app-text select-text">
+              <div class="rounded-md border border-app-border bg-app-panel p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-app-text select-text">
                 {selectedRelease.body}
               </div>
             {:else}
@@ -893,7 +899,7 @@
                 <button
                   type="button"
                   disabled={uploadingExisting}
-                  class="inline-flex items-center gap-1.5 rounded border border-app-border bg-app-panel px-2.5 py-1 text-xs text-app-text hover:bg-app-hover disabled:opacity-45"
+                  class="inline-flex items-center gap-1.5 rounded-md border border-app-border bg-app-panel px-2.5 py-1 text-xs text-app-text hover:bg-app-hover disabled:opacity-45"
                   onclick={browseForExisting}
                 >
                   <IconUpload class="size-3.5 text-app-accent" />
@@ -902,14 +908,14 @@
               </div>
 
               {#if (selectedRelease.assets?.length ?? 0) > 0}
-                <div class="divide-y divide-app-border/70 rounded border border-app-border bg-app-panel">
+                <div class="divide-y divide-app-border/70 rounded-md border border-app-border bg-app-panel">
                   {#each selectedRelease.assets ?? [] as asset (asset.id)}
                     {@const pTag = platformTag(asset.name)}
                     {@const delKey = `asset:${asset.id}`}
                     <div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
                       <div class="flex min-w-0 items-center gap-2.5">
                         <IconFileArchive class="size-4 shrink-0 text-app-accent" />
-                        <span class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium {pTag.color}">
+                        <span class="shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium {pTag.color}">
                           {pTag.label}
                         </span>
                         <button
@@ -964,7 +970,7 @@
               </div>
 
               {#if uploadingExisting && uploadProgress}
-                <div class="space-y-1.5 rounded border border-app-accent/40 bg-app-panel p-3">
+                <div class="space-y-1.5 rounded-md border border-app-accent/40 bg-app-panel p-3">
                   <div class="flex items-center justify-between gap-2 text-xs">
                     <span class="truncate font-mono text-app-text">
                       Uploading {uploadProgress.fileName} ({uploadProgress.fileIndex}/{uploadProgress.totalFiles})
@@ -975,7 +981,7 @@
                   </div>
                   <div class="h-2 w-full overflow-hidden rounded-full bg-app-bg">
                     <div
-                      class="h-full bg-app-accent transition-all duration-150"
+                      class="h-full bg-app-primary transition-all duration-150"
                       style="width: {uploadProgress.percent}%"
                     ></div>
                   </div>

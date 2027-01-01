@@ -824,14 +824,14 @@
       <span class="truncate font-mono font-semibold text-app-text" title={fileName}>{fileName}</span>
       {#if !fileExists && !loading}
         <span
-          class="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
+          class="shrink-0 whitespace-nowrap rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300"
           title="New file — created on save"
         >
-          New<span class="hidden @[560px]:inline"> file — created on save</span>
+          New file<span class="hidden @3xl:inline">, created on save</span>
         </span>
       {/if}
       {#if dirty}
-        <span class="shrink-0 whitespace-nowrap rounded bg-app-accent/20 px-1.5 py-0.5 text-[10px] text-app-accent">
+        <span class="shrink-0 whitespace-nowrap rounded-md bg-app-accent/20 px-1.5 py-0.5 text-[10px] text-app-accent">
           Unsaved
         </span>
       {:else if saveFlash}
@@ -855,26 +855,26 @@
         {:else}
           <IconPanelOpen class="size-3.5 shrink-0" />
         {/if}
-        <span class="hidden @[460px]:inline">Suggestions</span>
+        <span class="hidden @3xl:inline">Suggestions</span>
         <kbd
-          class="hidden rounded border border-app-border bg-app-bg px-1 font-mono text-[10px] text-app-muted @[560px]:inline"
+          class="hidden rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px] text-app-muted @[560px]:inline"
         >{toggleShortcut}</kbd>
       </button>
 
       <button
         type="button"
-        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
         use:tooltip={{ label: "Rescan repository files" }}
         onclick={refreshPaths}
       >
         <IconRefresh class="size-3.5 shrink-0" />
-        <span class="hidden @[500px]:inline">Refresh</span>
+        <span class="hidden @3xl:inline">Refresh</span>
       </button>
 
       {#if fileName === ".gitattributes" && onManageLfs}
         <button
           type="button"
-          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
           use:tooltip={{ label: "Manage Git LFS tracking" }}
           onclick={() => onManageLfs?.()}
         >
@@ -886,7 +886,7 @@
       {#if dirty}
         <button
           type="button"
-          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-app-border px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
+          class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-app-border px-2 py-1 text-app-muted hover:bg-app-hover hover:text-app-text"
           use:tooltip={{ label: "Discard unsaved edits" }}
           onclick={revert}
         >
@@ -898,7 +898,7 @@
       <button
         type="button"
         disabled={saving || loading || (!dirty && fileExists)}
-        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-app-accent px-3 py-1 font-medium text-white hover:brightness-110 disabled:opacity-40"
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-app-primary px-3 py-1 font-medium text-app-on-primary hover:brightness-110 disabled:opacity-40"
         use:tooltip={{ label: "Save file", shortcut: saveShortcut }}
         onclick={save}
       >
@@ -924,14 +924,14 @@
       </span>
       <button
         type="button"
-        class="shrink-0 rounded border border-amber-700/70 px-2 py-0.5 font-medium hover:bg-amber-900/40"
+        class="shrink-0 rounded-md border border-amber-700/70 px-2 py-0.5 font-medium hover:bg-amber-900/40"
         onclick={reloadFromDisk}
       >
         Reload
       </button>
       <button
         type="button"
-        class="shrink-0 rounded px-2 py-0.5 text-amber-300/80 hover:bg-amber-900/40 hover:text-amber-200"
+        class="shrink-0 rounded-md px-2 py-0.5 text-amber-300/80 hover:bg-amber-900/40 hover:text-amber-200"
         onclick={() => (externalChange = false)}
       >
         Keep mine
@@ -982,12 +982,12 @@
 
     {#if showInlineGhost && tokenContext.query.trim() && inlineGhost && displayedSuggestions[0]}
       <div
-        class="pointer-events-none absolute top-2 right-3 flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded border border-app-border bg-app-panel/95 px-2.5 py-1 font-mono text-[11px] text-app-muted shadow-md"
+        class="pointer-events-none absolute top-2 right-3 flex max-w-[calc(100%-3.5rem)] items-center gap-1.5 rounded-md border border-app-border bg-app-panel/95 px-2.5 py-1 font-mono text-[11px] text-app-muted shadow-md"
       >
         <span class="min-w-0 truncate">
           <span class="text-app-text">{tokenContext.query}</span><span class="text-app-accent">{inlineGhost}</span>
         </span>
-        <kbd class="ml-1 shrink-0 rounded border border-app-border bg-app-bg px-1.5 py-0.5 font-sans text-[10px] text-app-muted">
+        <kbd class="ml-1 shrink-0 rounded-md border border-app-border bg-app-bg px-1.5 py-0.5 font-sans text-[10px] text-app-muted">
           Tab
         </kbd>
       </div>
@@ -1000,7 +1000,7 @@
       class="flex shrink-0 flex-col border-t bg-app-panel transition-colors {barFocused
         ? 'border-app-accent'
         : 'border-app-border'}"
-      style="height: {panelHeight}px"
+      style={displayedSuggestions.length > 0 || cycle ? `height: ${panelHeight}px` : ""}
     >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
@@ -1021,31 +1021,31 @@
           {#if barFocused && cycle}
             <span class="min-w-0 truncate text-app-text">
               ({cycle.index + 1}/{cycle.items.length})
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">← ↑ ↓ →</kbd>
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">← ↑ ↓ →</kbd>
               {#if isMac}
-                <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">⌘←/→/↑/↓</kbd>
+                <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">⌘←/→/↑/↓</kbd>
               {/if}
-              / <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> move ·
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">/</kbd> open dir ·
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Enter</kbd> add ·
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Esc</kbd> editor
+              / <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> move ·
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">/</kbd> open dir ·
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Enter</kbd> add ·
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Esc</kbd> editor
             </span>
           {:else if cycle && !barFocused}
             <span class="min-w-0 truncate">
               Completed — press
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> again to browse bar with arrows, or
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Enter</kbd> to keep
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> again to browse bar with arrows, or
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Enter</kbd> to keep
             </span>
           {:else if displayedSuggestions.length > 0}
             <span class="min-w-0 truncate">
               Line: <span class="font-mono text-app-text">{tokenContext.query}</span> —
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> complete ·
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab×2</kbd> /
-              <kbd class="rounded border border-app-border bg-app-bg px-1 font-mono text-[10px]">{jumpBarShortcut}</kbd> browse bar
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab</kbd> complete ·
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">Tab×2</kbd> /
+              <kbd class="rounded-md border border-app-border bg-app-bg px-1 font-mono text-[10px]">{jumpBarShortcut}</kbd> browse bar
             </span>
           {:else}
             <span class="min-w-0 truncate text-app-muted/80">
-              Place cursor on a path/glob line or start typing to browse matching files &amp; directories
+              Type a path or pattern to see matching files
             </span>
           {/if}
         </div>
@@ -1054,7 +1054,7 @@
           <span class="whitespace-nowrap text-[10px] text-app-muted">{totalIndexedPaths.toLocaleString()} paths</span>
           <button
             type="button"
-            class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+            class="rounded-md p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
             use:tooltip={{ label: "Hide suggestions panel", shortcut: toggleShortcut, placement: "top" }}
             onclick={() => togglePanel(false)}
           >
@@ -1063,7 +1063,7 @@
         </div>
       </div>
 
-      <div bind:this={pillsEl} class="flex min-h-0 flex-1 flex-wrap content-start gap-1.5 overflow-y-auto p-2.5">
+      <div bind:this={pillsEl} class="{displayedSuggestions.length > 0 || tokenContext.query.trim() ? 'flex' : 'hidden'} min-h-0 flex-1 flex-wrap content-start gap-1.5 overflow-y-auto p-2.5">
         {#if displayedSuggestions.length > 0}
           {#each displayedSuggestions as item, idx (item.kind + ":" + item.insertText)}
             {@const active = idx === activeSuggestionIndex}
@@ -1073,7 +1073,7 @@
               onpointerdown={(e) => e.preventDefault()}
               onclick={() => void pickSuggestion(item)}
               class="inline-flex max-w-[min(20rem,100%)] items-center gap-1.5 rounded border px-2 py-1 font-mono text-xs transition-colors {active && barFocused
-                ? 'border-app-accent bg-app-accent/25 text-white ring-1 ring-app-accent/60'
+                ? 'border-app-accent bg-app-accent/25 text-app-text ring-1 ring-app-accent/60'
                 : active
                   ? 'border-app-accent/70 bg-app-accent/10 text-app-text'
                   : 'border-app-border bg-app-bg text-app-text hover:border-app-muted/60 hover:bg-app-hover'}"
@@ -1088,7 +1088,7 @@
               {/if}
               <span class="truncate">{item.label}</span>
               {#if item.untracked}
-                <span class="shrink-0 rounded bg-amber-500/15 px-1 py-0.2 font-sans text-[10px] text-amber-300">
+                <span class="shrink-0 rounded-md bg-amber-500/15 px-1 py-0.2 font-sans text-[10px] text-amber-300">
                   untracked
                 </span>
               {:else if item.hint}
@@ -1096,7 +1096,7 @@
               {/if}
               {#if active}
                 <kbd
-                  class="ml-0.5 shrink-0 rounded border border-app-accent/50 bg-app-bg px-1 py-0.2 font-sans text-[9px] text-app-accent"
+                  class="ml-0.5 shrink-0 rounded-md border border-app-accent/50 bg-app-bg px-1 py-0.2 font-sans text-[9px] text-app-accent"
                 >
                   {barFocused ? "Enter" : "Tab"}
                 </kbd>

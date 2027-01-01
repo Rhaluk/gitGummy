@@ -118,20 +118,28 @@ func GetStashFiles(repoPath, hash string) ([]CommitFile, error) {
 	}
 	// A stash commit's first parent is the commit it was made on; its third
 	// parent, if any, holds the untracked files.
-	out, err := runGitRaw(dir, "-c", "diff.renameLimit=400", "diff", "--name-status", "-M", "-z", hash+"^1", hash)
+	diffArgs := []string{"-c", "diff.renameLimit=400", "diff"}
+	out, err := runGitRaw(dir, append(diffArgs, "--name-status", "-M", "-z", hash+"^1", hash)...)
 	if err != nil {
 		return nil, repoErr(dir, err)
 	}
 	files := parseNameStatus(out)
+	if numstat, err := runGitRaw(dir, append(diffArgs, "--numstat", "-M", "-z", hash+"^1", hash)...); err == nil {
+		applyLineStats(files, parseNumstat(numstat))
+	}
 	if hasRev(dir, hash+"^3") {
 		out, err := runGitRaw(dir, "ls-tree", "-r", "--name-only", "-z", hash+"^3")
 		if err != nil {
 			return nil, err
 		}
+		before := len(files)
 		for _, p := range strings.Split(out, "\x00") {
 			if p != "" {
 				files = append(files, CommitFile{Path: p, Status: "?"})
 			}
+		}
+		if numstat, err := runGitRaw(dir, "diff-tree", "--no-commit-id", "--numstat", "-r", "--root", "-M", "-z", hash+"^3"); err == nil {
+			applyLineStats(files[before:], parseNumstat(numstat))
 		}
 	}
 	return files, nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -14,6 +15,10 @@ type CommitFile struct {
 	// Status is git's single-letter code: A, M, D, R, C or T.
 	Status  string `json:"status"`
 	OldPath string `json:"oldPath"`
+	// Added and Deleted count changed lines. Binary files have no line counts.
+	Added   int  `json:"added"`
+	Deleted int  `json:"deleted"`
+	Binary  bool `json:"binary"`
 }
 
 // GetCommitFiles lists the files changed by the commit hash (against its first
@@ -27,11 +32,20 @@ func GetCommitFiles(repoPath, hash string) ([]CommitFile, error) {
 		return nil, err
 	}
 
-	out, err := runGitRaw(resolved, "-c", "diff.renameLimit=400", "diff-tree", "--no-commit-id", "--name-status", "-r", "-M", "--root", "-z", hash)
+	// show --first-parent handles root, ordinary and merge commits uniformly:
+	// for merges it lists what the merge brought onto its first-parent line,
+	// matching GetCommitFileDiff. (diff-tree needs -m, which prints both sides.)
+	diffArgs := []string{"-c", "diff.renameLimit=400", "show", "--format=", "--first-parent", "-r", "-M", "-z"}
+	out, err := runGitRaw(resolved, append(diffArgs, "--name-status", hash)...)
 	if err != nil {
 		return nil, err
 	}
-	return parseNameStatus(out), nil
+	files := parseNameStatus(out)
+	// Numstat is supplementary: if it fails, still return the file list.
+	if numstat, err := runGitRaw(resolved, append(diffArgs, "--numstat", hash)...); err == nil {
+		applyLineStats(files, parseNumstat(numstat))
+	}
+	return files, nil
 }
 
 // parseNameStatus parses `--name-status -z` output: STATUS\0path\0, with
@@ -59,6 +73,66 @@ func parseNameStatus(out string) []CommitFile {
 	return files
 }
 
+type fileLineStats struct {
+	Added   int
+	Deleted int
+	Binary  bool
+}
+
+// parseNumstat parses `--numstat -z` output. A normal entry is
+// "added\tdeleted\tpath\0". Renames/copies use an empty path field followed
+// by the old and new paths: "added\tdeleted\t\0old\0new\0". Binary files have
+// "-" for both counts.
+func parseNumstat(out string) map[string]fileLineStats {
+	stats := map[string]fileLineStats{}
+	parts := strings.Split(out, "\x00")
+	for i := 0; i < len(parts); {
+		field := parts[i]
+		if field == "" {
+			i++
+			continue
+		}
+		cols := strings.SplitN(field, "\t", 3)
+		if len(cols) < 3 {
+			i++
+			continue
+		}
+		path := cols[2]
+		if path == "" {
+			// Rename or copy: consume old and new paths.
+			if i+2 >= len(parts) {
+				break
+			}
+			path = parts[i+2]
+			i += 3
+		} else {
+			i++
+		}
+		entry := fileLineStats{Binary: cols[0] == "-" || cols[1] == "-"}
+		if !entry.Binary {
+			added, errAdded := strconv.Atoi(cols[0])
+			deleted, errDeleted := strconv.Atoi(cols[1])
+			if errAdded != nil || errDeleted != nil {
+				continue
+			}
+			entry.Added = added
+			entry.Deleted = deleted
+		}
+		stats[path] = entry
+	}
+	return stats
+}
+
+func applyLineStats(files []CommitFile, stats map[string]fileLineStats) {
+	for i := range files {
+		if s, ok := stats[files[i].Path]; ok {
+			files[i].Added = s.Added
+			files[i].Deleted = s.Deleted
+			files[i].Binary = s.Binary
+		}
+	}
+}
+
 // GetCommitFileDiff returns the unified diff of one file in the commit hash.
 func GetCommitFileDiff(repoPath, hash, file string) (string, error) {
 	resolved, err := resolvePath(repoPath)
@@ -68,7 +142,8 @@ func GetCommitFileDiff(repoPath, hash, file string) (string, error) {
 	if err := checkRev(hash); err != nil {
 		return "", err
 	}
-	return runGitDiffCapped(resolved, false, "show", "--no-color", "--format=", "-M", hash, "--", file)
+	// --first-parent keeps merge-commit diffs in step with the file list above.
+	return runGitDiffCapped(resolved, false, "show", "--no-color", "--format=", "-M", "--first-parent", hash, "--", file)
 }
 
 // Commit commits what is staged. With stageAll, every change (untracked files

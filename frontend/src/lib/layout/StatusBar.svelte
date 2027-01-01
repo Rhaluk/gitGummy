@@ -25,7 +25,7 @@
   {#if unreadPreview && onOpenNotifications}
     <button
       type="button"
-      class="flex max-w-80 min-w-0 items-center gap-1.5 truncate rounded px-1.5 py-0.5 text-left text-app-text hover:bg-app-hover"
+      class="flex max-w-80 min-w-0 items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-left text-app-text hover:bg-app-hover"
       use:tooltip={{ label: unreadPreview, placement: "top" }}
       onclick={onOpenNotifications}
     >
@@ -40,7 +40,7 @@
   <span class="flex items-center gap-1"><IconCommits class="size-3.5" />{commitCount} commit</span>
   <button
     type="button"
-    class="rounded p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
+    class="rounded-md p-0.5 text-app-muted hover:bg-app-hover hover:text-app-text"
     use:tooltip={{ label: "Keyboard shortcuts", placement: "top" }}
     onclick={onOpenShortcuts}
   >

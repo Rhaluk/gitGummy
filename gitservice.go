@@ -45,6 +45,11 @@ func (s *GitService) GetCommitMessage(repoPath, hash string) (string, error) {
 	return git.GetCommitMessage(repoPath, hash)
 }
 
+// GetCommitBodyPreviews returns the first body preview line for a batch of commit hashes.
+func (s *GitService) GetCommitBodyPreviews(repoPath string, hashes []string) (map[string]string, error) {
+	return git.GetCommitBodyPreviews(repoPath, hashes)
+}
+
 // GetWorkingStatus returns counts of uncommitted changes in the repository at repoPath.
 func (s *GitService) GetWorkingStatus(repoPath string) (git.WorkingStatus, error) {
 	return git.GetWorkingStatus(repoPath)
@@ -207,6 +212,43 @@ func (s *GitService) PullRepo(repoPath string, remote string) (string, error) {
 // PushRepo runs `git push` (to the specified remote if non-empty) in repoPath.
 func (s *GitService) PushRepo(repoPath string, remote string) (string, error) {
 	return git.Push(repoPath, remote)
+}
+
+// GetConflictState returns the merge/rebase/cherry-pick conflict state of
+// repoPath: the operation, ours/theirs labels, the default merge message and
+// every unmerged file with its sizes (never its content).
+func (s *GitService) GetConflictState(repoPath string) (git.ConflictState, error) {
+	return git.GetConflictState(repoPath)
+}
+
+// GetConflictFileDetail returns the resolution data of one conflicted file:
+// side metadata, text contents, the working copy and the Ours-vs-Theirs diff.
+func (s *GitService) GetConflictFileDetail(repoPath, filePath string) (git.ConflictFileDetail, error) {
+	return git.GetConflictFileDetail(repoPath, filePath)
+}
+
+// ResolveConflictSide takes the "ours" or "theirs" version of a conflicted
+// file and stages it as resolved.
+func (s *GitService) ResolveConflictSide(repoPath, filePath, side string) error {
+	return git.ResolveConflictSide(repoPath, filePath, side)
+}
+
+// SaveConflictResolution writes hand-edited content to a conflicted file and
+// stages it as resolved.
+func (s *GitService) SaveConflictResolution(repoPath, filePath, content string) error {
+	return git.SaveConflictResolution(repoPath, filePath, content)
+}
+
+// CompleteMerge finishes the in-progress merge, rebase or cherry-pick once
+// every conflict is resolved; it returns the command output.
+func (s *GitService) CompleteMerge(repoPath, message string) (string, error) {
+	return git.CompleteMerge(repoPath, message)
+}
+
+// AbortMerge cancels the in-progress merge, rebase or cherry-pick and returns
+// the branch to its state before the operation.
+func (s *GitService) AbortMerge(repoPath string) error {
+	return git.AbortMerge(repoPath)
 }
 
 // GetRepoConfigFiles returns editable Git configuration files (.gitignore, .gitattributes, etc.) and whether each exists.

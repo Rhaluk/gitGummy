@@ -12,6 +12,126 @@ export interface CommitFile {
      */
     "status": string;
     "oldPath": string;
+
+    /**
+     * Added and Deleted count changed lines. Binary files have no line counts.
+     */
+    "added": number;
+    "deleted": number;
+    "binary": boolean;
+}
+
+/**
+ * ConflictFile is one unmerged path with everything the file list needs: the
+ * conflict code and kind, whether it is binary and which asset category it
+ * belongs to, and the sizes of every side. Sizes are read from git object
+ * headers (`cat-file --batch-check`), so a gigabyte .blend never loads.
+ */
+export interface ConflictFile {
+    "path": string;
+
+    /**
+     * "UU", "AA", "DU", "UD", "AU", "UA", "DD"
+     */
+    "code": string;
+
+    /**
+     * "both_modified", "deleted_by_us", ...
+     */
+    "conflictKind": string;
+    "isBinary": boolean;
+
+    /**
+     * "3d", "image", "design", "audio_video", "engine", "binary", "text"
+     */
+    "assetCategory": string;
+    "baseExists": boolean;
+    "baseSize": number;
+    "oursExists": boolean;
+    "oursSize": number;
+    "theirsExists": boolean;
+    "theirsSize": number;
+    "worktreeSize": number;
+    "markerCount": number;
+}
+
+/**
+ * ConflictFileDetail is everything the resolution view needs for one file:
+ * side metadata, text contents (empty for binaries and oversized text), the
+ * working copy with its conflict markers, and the Ours-vs-Theirs diff.
+ */
+export interface ConflictFileDetail {
+    "file": ConflictFile;
+    "oursMeta": ConflictSideMeta;
+    "theirsMeta": ConflictSideMeta;
+
+    /**
+     * empty when IsBinary
+     */
+    "oursContent": string;
+
+    /**
+     * empty when IsBinary
+     */
+    "theirsContent": string;
+
+    /**
+     * empty when IsBinary
+     */
+    "baseContent": string;
+
+    /**
+     * current file with <<<<<<< markers
+     */
+    "worktreeContent": string;
+
+    /**
+     * Ours vs Theirs (or Base vs the surviving side)
+     */
+    "unifiedDiff": string;
+
+    /**
+     * > 2 MB text guard
+     */
+    "tooLargeText": boolean;
+}
+
+/**
+ * ConflictSideMeta describes one side of a conflicted file: whether it exists,
+ * its blob size, and the last commit that touched it on that side.
+ */
+export interface ConflictSideMeta {
+    "exists": boolean;
+    "size": number;
+    "hash": string;
+    "author": string;
+    "timestamp": number;
+    "subject": string;
+}
+
+/**
+ * ConflictState describes a merge/rebase/cherry-pick in progress that has
+ * conflicts to resolve. Files lists the unmerged paths; Operation is "" when
+ * no operation is in progress.
+ */
+export interface ConflictState {
+    "operation": string;
+
+    /**
+     * e.g. "HEAD (main)"
+     */
+    "oursLabel": string;
+
+    /**
+     * e.g. "origin/main (a1b2c3d)"
+     */
+    "theirsLabel": string;
+
+    /**
+     * MERGE_MSG content
+     */
+    "defaultMessage": string;
+    "files": ConflictFile[] | null;
 }
 
 /**
@@ -230,6 +350,20 @@ export interface WorkingStatus {
     "staged": number;
     "unstaged": number;
     "untracked": number;
+
+    /**
+     * Conflicted counts files with unresolved merge conflicts. They are not
+     * counted as Staged or Unstaged: git's unmerged entries (UU, AA, DD, AU,
+     * UA, DU, UD) touch both sides at once.
+     */
+    "conflicted": number;
+
+    /**
+     * Operation is the merge-like operation in progress: "", "merge",
+     * "rebase", "cherry-pick" or "unmerged" (conflict entries left without an
+     * operation, e.g. by `git stash pop`).
+     */
+    "operation": string;
 
     /**
      * Files lists every changed file in git's output order.
