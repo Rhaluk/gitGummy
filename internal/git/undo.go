@@ -99,6 +99,14 @@ type OperationFile struct {
 	Data []byte `json:"data"`
 }
 
+// ExcludeSnap captures the local-only .git/info/exclude file, which lives
+// inside the git directory and is therefore invisible to `git status`.
+type ExcludeSnap struct {
+	Exists bool   `json:"exists"`
+	Mode   uint32 `json:"mode,omitempty"`
+	Data   []byte `json:"data,omitempty"`
+}
+
 // WorkSnapshot captures the index, the working tree, and operation state.
 type WorkSnapshot struct {
 	IndexTree      string              `json:"indexTree"` // staged index as a tree SHA ("" when unmerged/empty)
@@ -107,6 +115,7 @@ type WorkSnapshot struct {
 	Operation      string              `json:"operation"` // "", "merge", "rebase", "cherry-pick", "unmerged"
 	IndexEntries   []IndexEntry        `json:"indexEntries,omitempty"`
 	OperationFiles []OperationFile     `json:"operationFiles,omitempty"`
+	Exclude        *ExcludeSnap        `json:"exclude,omitempty"`
 }
 
 // RepoCheckpoint is one full repository state.
@@ -541,6 +550,15 @@ func captureWork(root, gitDir string) (WorkSnapshot, error) {
 		work.Tracked[path] = snap
 	}
 
+	for _, cfg := range []string{FileGitIgnore, FileGitAttributes} {
+		if _, seen := work.Tracked[cfg]; !seen && !hasIndexPath(indexEntries, cfg) {
+			if snap, err := captureFileSnap(root, cfg); err == nil && snap.Exists {
+				statusPaths = append(statusPaths, cfg)
+				work.Tracked[cfg] = snap
+			}
+		}
+	}
+
 	workTree, err := buildWorkTree(root, indexEntries, work.Tracked, statusPaths)
 	if err != nil {
 		return work, err
@@ -550,7 +568,65 @@ func captureWork(root, gitDir string) (WorkSnapshot, error) {
 	if opFiles, err := captureOperationFiles(gitDir); err == nil {
 		work.OperationFiles = opFiles
 	}
+	if ex, err := captureExcludeSnap(root); err == nil {
+		work.Exclude = ex
+	}
 	return work, nil
+}
+
+func hasIndexPath(entries []IndexEntry, path string) bool {
+	for _, e := range entries {
+		if e.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+func captureExcludeSnap(root string) (*ExcludeSnap, error) {
+	p, err := resolveConfigFilePath(root, FileGitExclude)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &ExcludeSnap{Exists: false}, nil
+		}
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxOperationMarkerBytes {
+		return nil, nil
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	return &ExcludeSnap{Exists: true, Mode: uint32(fi.Mode().Perm()), Data: data}, nil
+}
+
+func restoreExcludeSnap(root string, snap *ExcludeSnap) error {
+	if snap == nil {
+		return nil
+	}
+	p, err := resolveConfigFilePath(root, FileGitExclude)
+	if err != nil {
+		return err
+	}
+	if !snap.Exists {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	mode := os.FileMode(snap.Mode).Perm()
+	if mode == 0 {
+		mode = 0o644
+	}
+	return writeFileAtomic(p, snap.Data, mode)
 }
 
 // captureFileSnap records one working-tree path. Files up to 10 MB are stored
@@ -928,12 +1004,20 @@ func indexEntriesEqual(a, b []IndexEntry) bool {
 	return true
 }
 
+func excludeSnapsEqual(a, b *ExcludeSnap) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	return a.Exists == b.Exists && bytes.Equal(a.Data, b.Data)
+}
+
 func workSnapshotsEqual(a, b WorkSnapshot) bool {
 	return a.IndexTree == b.IndexTree &&
 		a.WorkTree == b.WorkTree &&
 		a.Operation == b.Operation &&
 		trackedEqual(a.Tracked, b.Tracked) &&
-		indexEntriesEqual(a.IndexEntries, b.IndexEntries)
+		indexEntriesEqual(a.IndexEntries, b.IndexEntries) &&
+		excludeSnapsEqual(a.Exclude, b.Exclude)
 }
 
 func checkpointsEqual(a, b RepoCheckpoint) bool {
@@ -1072,6 +1156,10 @@ func dirtyConflictPaths(root string, current, expected, target RepoCheckpoint) [
 			conflicts = append(conflicts, p)
 		}
 	}
+	if !excludeSnapsEqual(expected.Work.Exclude, current.Work.Exclude) &&
+		!excludeSnapsEqual(expected.Work.Exclude, target.Work.Exclude) {
+		conflicts = append(conflicts, FileGitExclude)
+	}
 	sort.Strings(conflicts)
 	return conflicts
 }
@@ -1136,6 +1224,11 @@ func restoreSnapshot(root, gitDir string, current, expected, target RepoCheckpoi
 	}
 	if err := restoreWorktreeDelta(root, current, expected, target, expectedIdx, targetIdx, indexDelta); err != nil {
 		return err
+	}
+	if !excludeSnapsEqual(expected.Work.Exclude, target.Work.Exclude) {
+		if err := restoreExcludeSnap(root, target.Work.Exclude); err != nil {
+			return err
+		}
 	}
 	if target.Work.Operation != "" && len(target.Work.OperationFiles) > 0 {
 		if err := writeOperationFiles(gitDir, target.Work.OperationFiles); err != nil {

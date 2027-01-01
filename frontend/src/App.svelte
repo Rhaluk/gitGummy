@@ -692,10 +692,19 @@
         const path = repoPath;
         void refreshUndoState(path);
         if (payload.recorded) {
-          void loadGraph(path);
-          void refreshWork();
           lfsRevision += 1;
           gitattributesRevision += 1;
+          void refreshConfigFiles();
+          void (async () => {
+            await loadGraph(path);
+            await refreshWork();
+            if (!isCurrentRepoPath(path)) return;
+            if ((work?.conflicted ?? 0) > 0) {
+              openConflicts();
+            } else if (!conflictOperationActive && conflictsOpen) {
+              closeConflicts();
+            }
+          })();
         } else {
           // Not recorded: the working tree may still differ (e.g. untracked files).
           void refreshWork();
@@ -1203,6 +1212,12 @@
         activeView === "releases" || activeView === "lfs" || activeView.startsWith("config:") ? activeView : "history";
       await loadGraph(path);
       await refreshWork();
+      void refreshConfigFiles();
+      if ((work?.conflicted ?? 0) > 0) {
+        openConflicts();
+      } else if (!conflictOperationActive && conflictsOpen) {
+        closeConflicts();
+      }
       lfsRevision += 1;
       gitattributesRevision += 1;
       if (res.notice) {

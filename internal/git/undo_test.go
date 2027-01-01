@@ -1210,3 +1210,52 @@ func TestUndoAddRemoveRemote(t *testing.T) {
 	mustRedo(t, r.dir, false)
 	assertCheckpointEqual(t, "remove remote redo", after, capture(t, r.dir))
 }
+
+func TestUndoGitInfoExcludeAndSelfIgnoredGitignore(t *testing.T) {
+	r := newUndoRepo(t, true)
+	// Remove default git init info/exclude first so we test creation + modification + deletion.
+	excludePath, err := resolveConfigFilePath(r.dir, FileGitExclude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(excludePath)
+
+	beforeCreate, afterCreate := record(t, r.dir, "Edit .git/info/exclude", func() {
+		if err := WriteRepoConfigFile(r.dir, FileGitExclude, "*.local\n"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got, err := ReadRepoConfigFile(r.dir, FileGitExclude); err != nil || got != "*.local\n" {
+		t.Fatalf("exclude after write = %q, %v", got, err)
+	}
+
+	mustUndo(t, r.dir, false)
+	if _, err := os.Lstat(excludePath); !os.IsNotExist(err) {
+		t.Fatalf("undo creating info/exclude should remove it, stat err = %v", err)
+	}
+	assertCheckpointEqual(t, "exclude create undo", beforeCreate, capture(t, r.dir))
+
+	mustRedo(t, r.dir, false)
+	if got, err := ReadRepoConfigFile(r.dir, FileGitExclude); err != nil || got != "*.local\n" {
+		t.Fatalf("exclude after redo = %q, %v", got, err)
+	}
+	assertCheckpointEqual(t, "exclude create redo", afterCreate, capture(t, r.dir))
+
+	// Self-ignored untracked .gitignore (e.g. .gitignore lists ".gitignore").
+	beforeSelf, afterSelf := record(t, r.dir, "Edit .gitignore", func() {
+		if err := WriteRepoConfigFile(r.dir, FileGitIgnore, ".gitignore\n*.tmp\n"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	mustUndo(t, r.dir, false)
+	if r.exists(".gitignore") {
+		t.Fatal("undo self-ignored .gitignore creation should remove .gitignore")
+	}
+	assertCheckpointEqual(t, "self-ignored gitignore undo", beforeSelf, capture(t, r.dir))
+
+	mustRedo(t, r.dir, false)
+	if got := r.read(".gitignore"); got != ".gitignore\n*.tmp\n" {
+		t.Fatalf("redo self-ignored .gitignore: %q", got)
+	}
+	assertCheckpointEqual(t, "self-ignored gitignore redo", afterSelf, capture(t, r.dir))
+}
